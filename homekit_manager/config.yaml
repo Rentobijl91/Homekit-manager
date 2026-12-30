@@ -1,0 +1,20 @@
+name: HomeKit Manager
+version: "0.1.0"
+slug: homekit_manager
+url: https://github.com/Rentobijl91/Homekit-manager
+description: Browse HomeKit Bridge entities by room and prepare safe changes
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: manual
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:home-switch
+panel_title: HomeKit Manager
+panel_admin: true
+homeassistant_api: true
+map:
+  - type: homeassistant_config
+    read_only: true

@@ -1,0 +1,46 @@
+import sys
+import unittest
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from server import filter_config, matches_filter, snapshot, demo_data
+
+class FilterTests(unittest.TestCase):
+    def f(self, eid, hidden=False, **filters):
+        return matches_filter(eid,filter_config(filters),hidden)
+    def test_empty(self):
+        self.assertTrue(self.f("light.a"))
+        self.assertFalse(self.f("light.a", True))
+    def test_inclusion(self):
+        self.assertTrue(self.f("light.a",include_domains=["light"]))
+        self.assertFalse(self.f("switch.a",include_domains=["light"]))
+        self.assertTrue(self.f("sensor.a",True,include_entities=["sensor.a"]))
+        self.assertTrue(self.f("sensor.a",True,include_entity_globs=["sensor.*"]))
+    def test_exclude_priority(self):
+        self.assertFalse(self.f("light.a",include_domains=["light"],exclude_entities=["light.a"]))
+        self.assertTrue(self.f("light.a",include_domains=["light"],exclude_entities=["light.a"],include_entities=["light.a"]))
+        self.assertFalse(self.f("light.a",exclude_domains=["light"]))
+        self.assertTrue(self.f("light.a",exclude_domains=["light"],include_entities=["light.a"]))
+        self.assertFalse(self.f("light.a",include_domains=["light"],exclude_entity_globs=["light.*"]))
+        self.assertTrue(self.f("light.a",include_entity_globs=["light.*"],exclude_domains=["light"]))
+    def test_demo(self):
+        d=demo_data()
+        self.assertTrue(d["demo"])
+        self.assertEqual(len(d["bridges"]),3)
+        self.assertTrue(any(e["id"]=="camera.reolink_deurbel" and e["bridges"]==["demo-camera"] for e in d["entities"]))
+    def test_privacy_and_registry(self):
+        entries=[{"domain":"homekit","entry_id":"b","source":"user","data":{"name":"Woning","secret":"SECRET","exclude_accessory_mode":True},"options":{"mode":"bridge","filter":{"include_domains":["light"]},"entity_config":{"light.a":{"code":"SECRET"}}}},
+                 {"domain":"unrelated","entry_id":"c","data":{"password":"SECRET"}}]
+        states=[{"entity_id":"light.a","state":"on","attributes":{"friendly_name":"Keuken","secret":"SECRET"}}]
+        d=snapshot(entries,states,[{"entity_id":"light.a","device_id":"d","platform":"hue"}],[{"id":"d","area_id":"a"}],[{"id":"a","name":"Keuken"}])
+        self.assertEqual(d["entities"][0]["area"],"Keuken")
+        self.assertEqual(d["entities"][0]["bridges"],["b"])
+        self.assertNotIn("SECRET",str(d))
+        self.assertNotIn("state",d["entities"][0])
+    def test_missing_and_accessory(self):
+        entries=[{"domain":"homekit","entry_id":"b","data":{"name":"Woning","exclude_accessory_mode":True},"options":{"mode":"bridge","filter":{"include_domains":["camera","light"],"include_entities":["light.missing"]}}}]
+        states=[{"entity_id":"camera.a","state":"on","attributes":{}}]
+        d=snapshot(entries,states,[],[],[])
+        self.assertEqual(d["entities"][0]["bridges"],[])
+        self.assertFalse(d["entities"][1]["has_state"])
+        self.assertEqual(d["entities"][1]["bridges"],["b"])
+if __name__=="__main__":unittest.main()

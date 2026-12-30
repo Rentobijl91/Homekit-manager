@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>HomeKit Manager</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div class="brand"><div class="brand-mark" aria-hidden="true">⌂</div><div><h1>HomeKit Manager</h1><p>Beheer je HomeKit Bridge</p></div></div>
+      <button id="refresh" class="secondary icon-button" title="Vernieuwen" aria-label="Vernieuwen">↻</button>
+    </header>
+    <div id="status" class="notice" role="status">Home Assistant uitlezen…</div>
+    <section id="dashboard" hidden>
+      <div class="section-title"><h2>Bridges & accessoires</h2><span id="bridgecount"></span></div>
+      <div id="bridges" class="bridges" aria-label="Kies een bridge"></div>
+      <section id="workspace" hidden>
+        <div class="section-title detail"><div><h2 id="bridgeTitle"></h2><p id="bridgeMeta"></p></div><div class="readonly">Alleen-lezen</div></div>
+        <div class="metrics">
+          <div class="metric capacity"><div class="metric-label">Geselecteerde entiteiten</div><div><strong id="selectedCount">0</strong><span id="maxCount"> / 150</span></div><div id="capacityTrack" class="track"><div id="capacityFill"></div></div><small id="capacityNote"></small></div>
+          <div class="metric"><div class="metric-label">Dubbel gedeeld</div><strong id="duplicates">0</strong><small>In andere actieve bridges</small></div>
+          <div class="metric"><div class="metric-label">Wijzigingen</div><strong id="pendingCount">0</strong><small id="changeSummary">Geen conceptwijzigingen</small></div>
+        </div>
+        <div id="bridgeWarning" class="notice warning" hidden></div>
+        <div class="controls">
+          <div class="search"><span aria-hidden="true">⌕</span><input id="query" type="search" placeholder="Zoek entiteit, ruimte of apparaat…" aria-label="Zoek entiteiten"></div>
+          <select id="domain" aria-label="Filter type"><option value="">Alle typen</option></select>
+        </div>
+        <div class="filterrow"><div id="filters" class="segments" role="group" aria-label="Filter op selectie"><button data-filter="all" aria-pressed="true">Alle</button><button data-filter="selected" aria-pressed="false">Gedeeld</button><button data-filter="unselected" aria-pressed="false">Niet gedeeld</button><button data-filter="duplicate" aria-pressed="false">Dubbel</button></div><label class="checkbox"><input type="checkbox" id="technical"> Verborgen &amp; diagnostisch</label></div>
+        <div id="rooms" class="room-tabs" aria-label="Filter op ruimte"></div>
+        <div id="resultsLabel" class="result-label" aria-live="polite"></div>
+        <div id="entities"></div>
+        <div class="footer-note">Selectie op basis van Home Assistant-filters, geen garantie dat elk apparaat in Apple Woning is aangemeld. Entiteitsnamen en ruimtes komen uit Home Assistant.</div>
+      </section>
+      <section id="empty" class="empty" hidden><h2>Geen HomeKit Bridges gevonden</h2><p>Voeg eerst een HomeKit Bridge toe in Home Assistant en vernieuw dit overzicht.</p></section>
+    </section>
+  </main>
+  <aside id="changes" class="changes" hidden><div><strong id="changeTitle">Conceptwijzigingen</strong><p>Er is nog niets toegepast.</p></div><button id="reset" class="secondary">Reset</button><button id="review" class="primary">Bekijken</button></aside>
+  <dialog id="dialog"><div class="dialog-head"><h2>Wijzigingen controleren</h2><button id="closeDialog" class="secondary icon-button" aria-label="Sluiten">×</button></div><p>Dit is alleen een lokaal concept. Gebruik de bestaande HomeKit-configuratie om de gewenste wijzigingen handmatig aan te brengen. Maak niet zomaar een nieuwe bridge aan.</p><div id="diff"></div><button id="export" class="primary">Exporteer wijzigingsplan</button></dialog>
+</body>
+</html>
