@@ -1,0 +1,120 @@
+import sys
+import copy
+import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import additions as a
+from server import snapshot
+
+class AdditionTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        data=patch.object(a,"DATA",Path(temp.name))
+        data.start()
+        self.addCleanup(data.stop)
+        self.row={"entry_id":"b","domain":"homekit","source":"user","data":{"port":21064},
+                  "options":{"mode":"bridge","devices":["trigger"],"filter":{"include_entities":["light.old"]}}}
+        self.calls=[]
+        self.states=[{"entity_id":"light."+name,"state":"off"} for name in ("old","new","other")]
+
+    def inv(self):
+        return snapshot([self.row],self.states,[],[],[])
+
+    def plan(self):
+        return a.plan(self.inv(),"b","light.new")
+
+    def send(self,flow,payload):
+        self.calls.append(payload)
+        def form(step,**fields):
+            return dict(flow_id="test",type="form",step_id=step,data_schema=[dict(name=k,default=v) for k,v in fields.items()])
+        if not flow:
+            return form("init",mode="bridge",domains=["light"],include_exclude_mode="include")
+        if "domains" in payload:
+            return form("include",entities=["light.old"])
+        if "entities" in payload:
+            self.target=payload["entities"]
+            return form("bridged_device_triggers",devices=["trigger"])
+        self.assertTrue(a.latest().is_file())
+        self.assertEqual(payload,{"devices":["trigger"]})
+        self.row["options"]["filter"]["include_entities"]=self.target
+        return {"type":"create_entry"}
+
+    def run_change(self,send=None):
+        return a.execute(self.plan(),copy.deepcopy(self.row),self.inv,lambda _:self.row,send or self.send)
+
+    def test_exact_addition_and_checkpoint(self):
+        self.run_change()
+        self.assertEqual(self.target,["light.old","light.new"])
+        self.assertFalse((a.DATA/"pending.json").exists())
+        self.assertEqual(a.json.loads(a.latest().read_text())["old"],["light.old"])
+
+    def test_reject_duplicate_missing_hidden(self):
+        for eid in ["light.old","light.missing"]:
+            with self.assertRaises(a.Stop):a.plan(self.inv(),"b",eid)
+        for key in ["hidden","dedicated"]:
+            inv=self.inv()
+            next(e for e in inv["entities"] if e["id"]=="light.new")[key]=True
+            with self.assertRaises(a.Stop):a.plan(inv,"b","light.new")
+
+    def test_refuse_changed_defaults(self):
+        def changed(flow,payload):
+            result=self.send(flow,payload)
+            if "domains" in payload:result["data_schema"][0]["default"]=[]
+            return result
+        with self.assertRaises(a.Stop):self.run_change(changed)
+        self.assertEqual(len(self.calls),2)
+        self.assertIsNone(a.latest())
+
+    def test_exclusion(self):
+        self.row["options"]["filter"]={"include_domains":["light"],"exclude_entities":["light.new","light.other"]}
+        self.assertEqual(self.plan()["after"]["exclude_entities"],["light.other"])
+
+    def test_failure_after_save_locks(self):
+        def wrong(flow,payload):
+            result=self.send(flow,payload)
+            if "devices" in payload:self.target.append("light.other")
+            return result
+        with self.assertRaises(a.Stop):self.run_change(wrong)
+        self.assertTrue((a.DATA/"pending.json").exists())
+        with self.assertRaises(a.Stop):a.action("/api/preview",{},"who",self.inv)
+
+    def test_conflict(self):
+        def conflict(flow,payload):
+            result=self.send(flow,payload)
+            if "entities" in payload:self.row["options"]["devices"]=[]
+            return result
+        with self.assertRaises(a.Stop):self.run_change(conflict)
+        self.assertIsNone(a.latest())
+
+    def test_untrusted_or_expired(self):
+        for body in [{"token":"bad","backup":True},{"token":"bad","backup":False},{"remove":["light.old"]}]:
+            with self.assertRaises(a.Stop):a.action("/api/apply",body,"who",self.inv)
+
+    def test_capacity(self):
+        inv=self.inv()
+        inv["bridges"][0]["device_triggers"]=149
+        with self.assertRaises(a.Stop):a.plan(inv,"b","light.new")
+
+    def test_delayed_confirmation(self):
+        def late(flow,payload):
+            result=self.send(flow,payload)
+            if "devices" in payload:raise TimeoutError()
+            return result
+        with self.assertRaises(a.Stop):self.run_change(late)
+        with patch.object(a,"entry",return_value=self.row):
+            a.recheck(self.inv)
+        self.assertFalse((a.DATA/"pending.json").exists())
+
+    def test_climate_defaults_preserved(self):
+        def climate(flow,payload):
+            if "entities" in payload:
+                self.target=payload["entities"]
+                return dict(type="form",step_id="climate",data_schema=[dict(name="Room",default="thermostat")])
+            if "Room" in payload:
+                self.assertEqual(payload,{"Room":"thermostat"})
+                return dict(type="form",step_id="bridged_device_triggers",data_schema=[dict(name="devices",default=["trigger"])])
+            return self.send(flow,payload)
+        self.run_change(climate)

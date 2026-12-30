@@ -1,4 +1,5 @@
-"""HomeKit Manager v0.1: read-only local inventory; no HA mutation routes."""
+"""HomeKit Manager: reviewed additions through Home Assistant."""
+import additions
 import argparse
 import fnmatch
 import json
@@ -11,7 +12,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.1.2"
+VERSION = "0.2.0"
 FILTER_KEYS = ("include_domains", "include_entity_globs", "include_entities",
                "exclude_domains", "exclude_entity_globs", "exclude_entities")
 DOMAINS = set("alarm_control_panel automation binary_sensor button camera climate cover device_tracker fan humidifier input_boolean input_button input_select lawn_mower light lock media_player person remote scene script select sensor switch vacuum valve water_heater".split())
@@ -290,7 +291,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/inventory":
             try:
-                self.json_reply(demo_data() if self.demo else load_live())
+                data=demo_data() if self.demo else load_live()
+                data["checkpoint"]=not self.demo and bool(additions.latest())
+                data["pending"]=not self.demo and (additions.DATA/"pending.json").exists()
+                self.json_reply(data)
             except InventoryError as exc:
                 print(f"HomeKit Manager: {exc.code} - {exc.message}", flush=True)
                 self.json_reply({"error": exc.message, "code": exc.code}, 503)
@@ -299,6 +303,11 @@ class Handler(BaseHTTPRequestHandler):
                 print("HomeKit Manager: " + code, flush=True)
                 self.json_reply({"error": "Onverwachte fout bij het uitlezen.", "code": code}, 503)
             return
+        if path == "/api/checkpoint" and not self.demo and self.headers.get("X-Remote-User-Id"):
+            latest=additions.latest()
+            if latest:
+                self.json_reply(json.loads(latest.read_text()))
+                return
         if path == "/health":
             self.json_reply({"status":"ok"})
             return
@@ -310,7 +319,26 @@ class Handler(BaseHTTPRequestHandler):
         name, typ = files[path]
         self.reply((ROOT / "web" / name).read_bytes(), typ + "; charset=utf-8")
     def do_POST(self):
-        self.json_reply({"error":"Deze versie wijzigt niets."}, 405)
+        user=self.headers.get("X-Remote-User-Id")
+        if (self.demo or not self.allowed() or not user or self.path not in ("/api/preview","/api/apply","/api/recheck")
+            or self.headers.get("X-HomeKit-Manager")!="review" or self.headers.get_content_type()!="application/json"
+            or self.headers.get("Sec-Fetch-Site","same-origin")!="same-origin"):
+            self.json_reply({"error":"Alleen via aangemelde Home Assistant Ingress."},403)
+            return
+        try:
+            length=int(self.headers.get("Content-Length","0"))
+            additions.check(0<length<=65536)
+            body=json.loads(self.rfile.read(length))
+            additions.check(isinstance(body,dict))
+            result=additions.action(self.path,body,user,load_live)
+        except additions.Stop as exc:
+            self.json_reply({"error":str(exc)},409)
+        except Exception as exc:
+            code=error_code(exc)
+            print("Controle mislukt:",code,flush=True)
+            self.json_reply({"error":"Controle afgebroken ("+code+"). Vernieuw de inventaris."},503)
+        else:
+            self.json_reply(result)
     def log_message(self, fmt, *args):
         # Do not log request paths/headers, tokens, or entity information.
         pass
@@ -322,5 +350,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     Handler.demo = args.demo
     bind = "127.0.0.1" if args.demo else "0.0.0.0"
-    print(f"HomeKit Manager v{VERSION}: {'demo' if args.demo else 'read-only ingress'} listening on {args.port}", flush=True)
+    print(f"HomeKit Manager v{VERSION}: {'demo' if args.demo else 'ingress'} listening on {args.port}", flush=True)
     ThreadingHTTPServer((bind, args.port), Handler).serve_forever()

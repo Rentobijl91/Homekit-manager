@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const labels={light:"Verlichting",climate:"Verwarming",cover:"Gordijnen",camera:"Camera's",alarm_control_panel:"Alarm",media_player:"Media",binary_sensor:"Binaire sensoren",sensor:"Sensoren",scene:"Scènes",switch:"Schakelaars",input_boolean:"Helpers",script:"Scripts",automation:"Automatiseringen"};
 const glyphs={light:"☀",climate:"◉",cover:"▥",camera:"◉",alarm_control_panel:"⬡",media_player:"▣",binary_sensor:"◈",sensor:"◈",scene:"✧",switch:"⏻",input_boolean:"⏻",script:"≡",automation:"↻",lock:"▣"};
-let inventory=null, selectedBridge=null, filter="all", room="", drafts=new Map(), baseline=new Set(), allowed=new Set();
+let inventory=null, selectedBridge=null, filter="selected", room="", drafts=new Map(), baseline=new Set(), allowed=new Set();
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function current(){return inventory?.bridges.find(b=>b.id===selectedBridge);}
 function isSelected(id){return drafts.has(id)?drafts.get(id):baseline.has(id);}
@@ -36,7 +36,7 @@ async function load(){
     d.entities=d.entities.filter(e=>e&&typeof e.id==="string").map(e=>({...e,name:String(e.name||e.id),area:String(e.area||"Zonder ruimte"),domain:String(e.domain||"onbekend"),integration:String(e.integration||"onbekend"),bridges:Array.isArray(e.bridges)?e.bridges:[]}));
     inventory=d; drafts.clear(); baseline.clear(); allowed.clear();
     status(d.demo?"Demomodus · Fictieve voorbeeldgegevens. Niets is gekoppeld.":"");
-    document.querySelector(".readonly").textContent=d.states_complete===false?"Alleen-lezen":"Conceptmodus";
+    $("checkpoint").hidden=!d.checkpoint;
     $("inventoryWarning").hidden=!d.warnings?.length;
     $("inventoryWarning").textContent=Array.isArray(d.warnings)?d.warnings.join(" "):"";
     $("bridgecount").textContent=d.bridges.length+" gevonden";
@@ -56,20 +56,24 @@ function choose(id,force=false){
   if(!force&&id===selectedBridge)return;
   if(!force&&changes().length&&!confirm("Conceptwijzigingen voor deze bridge wissen?")){$("bridges").value=selectedBridge;return;}
   openRooms.clear();
-  selectedBridge=id;drafts.clear();baseline=new Set();allowed=new Set();filter="all";room="";
+  selectedBridge=id;drafts.clear();baseline=new Set();allowed=new Set();filter="selected";room="";
   $("query").value="";$("domain").value="";$("technical").checked=false;
   const b=current();
   if(!b)return;
   $("workspace").hidden=false;
+  const writable=!inventory.demo&&inventory.states_complete&&!inventory.warnings?.length&&!inventory.pending&&b.mode==="bridge"&&b.source==="ui"&&!b.disabled;
+  document.querySelector(".readonly").textContent=writable?"Alleen toevoegen":"Alleen-lezen";
   for(const e of inventory.entities){
     if(e.bridges.includes(id))baseline.add(e.id);
-    if(inventory.states_complete!==false&&b.mode==="bridge"&&!b.disabled&&(baseline.has(e.id)||(e.candidate&&e.has_state&&!e.dedicated)))allowed.add(e.id);
+    if(writable&&!e.bridges.length&&e.available===true&&e.candidate&&!e.dedicated&&!e.hidden)allowed.add(e.id);
   }
   $("bridgeTitle").textContent=b.name;
   $("bridgeMeta").textContent=(b.mode==="accessory"?"Los accessoire":"HomeKit Bridge")+(b.port?" · Poort "+b.port:"")+" · "+(b.source==="yaml"?"YAML":"Via Home Assistant ingesteld")+(b.disabled?" · Uitgeschakeld":"");
+  $("recheck").hidden=!inventory.pending;
   const warnings=[];
+  if(inventory.pending)warnings.push("Vorige wijziging niet bevestigd. Controleer de selectie in Home Assistant. Verdere wijzigingen zijn geblokkeerd.");
   if(b.mode==="accessory")warnings.push("Losse accessoires (camera's, tv's en sloten) zijn in deze versie alleen te bekijken.");
-  if(b.source==="yaml")warnings.push("Deze bridge is met YAML ingesteld. Pas conceptwijzigingen later uitsluitend toe in de bestaande YAML-configuratie.");
+  if(b.source==="yaml")warnings.push("Deze bridge is met YAML ingesteld. Beheer deze via de bestaande YAML-configuratie.");
   if(b.disabled)warnings.push("Deze integratie is uitgeschakeld; selectie voor deze bridge wordt niet als actief getoond.");
   if(b.device_triggers)warnings.push(b.device_triggers+" apparaat-triggerselectie(s) tellen mogelijk extra accessoires mee.");
   $("bridgeWarning").hidden=!warnings.length;$("bridgeWarning").textContent=warnings.join(" ");
@@ -100,7 +104,7 @@ function filtered(ignoreRoom=false){
     if(domain&&e.domain!==domain)return false;
     if(q&&![e.name,e.id,e.area,e.integration,labels[e.domain]].filter(Boolean).join(" ").toLowerCase().includes(q))return false;
     if(filter==="selected"&&!selected)return false;
-    if(filter==="unselected"&&selected)return false;
+    if(filter==="unselected"&&baseline.has(e.id))return false;
     if(filter==="duplicate"&&(!selected||!duplicate(e)))return false;
     return true;
   });
@@ -146,7 +150,7 @@ function render(){
       if(!e.candidate)flags.append(node("span","flag warning","Ondersteuning onbekend"));
       if(e.hidden)flags.append(node("span","flag","Technisch"));
       if(flags.children.length)main.append(flags);
-      const toggle=node("button","switch");toggle.type="button";toggle.setAttribute("role","switch");toggle.setAttribute("aria-label",e.name+" delen met HomeKit (concept)");toggle.setAttribute("aria-checked",String(on));toggle.disabled=!allowed.has(e.id);
+      const toggle=node("button","switch");toggle.type="button";toggle.setAttribute("role","switch");toggle.setAttribute("aria-label",e.name+" delen met HomeKit (concept)");toggle.setAttribute("aria-checked",String(on));toggle.disabled=!allowed.has(e.id)||(drafts.size>0&&!drafts.has(e.id));
       toggle.addEventListener("click",()=>{const next=!isSelected(e.id);if(next===baseline.has(e.id))drafts.delete(e.id);else drafts.set(e.id,next);render();const item=[...$("entities").querySelectorAll("button[role=switch]")].find(btn=>btn.getAttribute("aria-label")===toggle.getAttribute("aria-label"));item?.focus({preventScroll:true});});
       row.append(icon,main,toggle);detail.append(row);
     }
@@ -172,18 +176,56 @@ $("domain").addEventListener("change",render);
 $("technical").addEventListener("change",render);
 $("filters").addEventListener("click",e=>{const target=e.target.closest("[data-filter]");if(target){filter=target.dataset.filter;render()}});
 $("reset").addEventListener("click",()=>{drafts.clear();render()});
-$("review").addEventListener("click",()=>{
-  $("diff").replaceChildren();
-  for(const [id,on] of changes()){
-    const item=node("div","diff-row");item.append(node("span",on?"diff-add":"diff-remove",on?"+":"−"),node("span","",id));$("diff").append(item);
-  }
-  $("dialog").showModal();
-});
-$("closeDialog").addEventListener("click",()=>$("dialog").close());
-$("export").addEventListener("click",()=>{
-  const b=current(), diff=changes();
-  const plan={version:inventory.version, demo:inventory.demo, bridge:b.name,source:b.source,mode:b.mode,created_at:new Date().toISOString(),note:"Concept; pas niets automatisch toe. Dit is geen importbestand.",add:diff.filter(x=>x[1]).map(x=>x[0]),remove:diff.filter(x=>!x[1]).map(x=>x[0])};
+$("export").onclick=()=>{
+  const plan={bridge:current().name,add:changes().map(([id])=>id),remove:[],created_at:new Date().toISOString()};
   const url=URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:"application/json"}));
   const link=node("a");link.href=url;link.download="homekit-wijzigingsplan.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-});
+};
+$("recheck").onclick=async()=>{
+  $("recheck").disabled=true;
+  try{const result=await requestChange("recheck",{});await load();status(result.message);}
+  catch(e){$("bridgeWarning").textContent=e.message;}
+  finally{$("recheck").disabled=false;}
+};
+let ticket=null, busy=false;
+async function requestChange(route,body){
+  const res=await fetch("./api/"+route,{method:"POST",headers:{"Content-Type":"application/json","X-HomeKit-Manager":"review"},body:JSON.stringify(body)});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.error||"Controle mislukt.");
+  return data;
+}
+function lockDialog(value){
+  busy=value;
+  $("closeDialog").disabled=value;
+  $("apply").disabled=value||!ticket||!$("backup").checked;
+}
+$("dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+$("closeDialog").onclick=()=>$("dialog").close();
+$("backup").onchange=()=>lockDialog(busy);
+$("review").onclick=async()=>{
+  if(busy||changes().length!==1)return;
+  $("export").hidden=false;
+  ticket=null;$("backup").checked=false;$("confirmPanel").hidden=true;
+  $("diff").textContent="Selectie controleren…";$("dialog").showModal();lockDialog(true);
+  try{
+    const d=await requestChange("preview",{bridge:selectedBridge,entity:changes()[0][0],existing:[...baseline].sort()});
+    ticket=d.token;
+    $("diff").replaceChildren(node("strong","",d.bridge+" · "+d.count+" → "+(d.count+1)),
+      node("div","diff-add","+ "+d.label+" ("+d.entity+")"),
+      node("p","",d.count+" behouden · 0 verwijderd. De app bewaart de vorige selectie lokaal."));
+    $("confirmPanel").hidden=false;
+  }catch(e){$("diff").textContent=e.message;}
+  finally{lockDialog(false);}
+};
+$("apply").onclick=async()=>{
+  if(!ticket||busy||!$("backup").checked)return;
+  $("export").hidden=true;
+  const token=ticket;ticket=null;lockDialog(true);$("confirmPanel").hidden=true;
+  $("diff").textContent="Instellingen controleren, toevoegen en opnieuw uitlezen…";
+  try{
+    const result=await requestChange("apply",{token,backup:true});
+    $("diff").textContent=result.message;
+  }catch(e){$("diff").textContent=e.message+" Controleer de actuele selectie voordat je verdergaat.";}
+  finally{drafts.clear();await load();lockDialog(false);}
+};
 load();

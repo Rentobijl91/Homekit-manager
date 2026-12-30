@@ -1,3 +1,8 @@
+# 0.2.0 (bèta)
+- Eén entiteit toevoegen met controle vooraf en bevestiging. Bestaande selecties zijn vergrendeld.
+- Lokaal herstelpunt en controle na de wijziging. Herstel is handmatig.
+- Standaardweergave Gedeeld.
+
 # 0.1.2
 - Nieuwe Python-container voor de Supervisor-verbinding en automatische tweede poging bij tijdelijke fouten.
 - Alleen een expliciete unavailable-status krijgt een waarschuwing per entiteit.

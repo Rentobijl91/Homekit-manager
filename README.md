@@ -1,6 +1,6 @@
-# HomeKit Manager · 0.1.2
+# HomeKit Manager · 0.2.0
 
-Een zelfstandige, lokale Home Assistant-app (voorheen add-on) die de bestaande **HomeKit Bridge**-integratie intact laat. Versie 0.1 is een veilige proefversie: inventarisatie en een wijzigingsconcept, niet automatisch configureren.
+Bèta voor het bekijken van HomeKit-selecties en het toevoegen van één entiteit per keer aan een bestaande, via de interface ingestelde bridge.
 
 ## Installatie (Home Assistant OS / Supervisor)
 1. Ga in Home Assistant naar **Instellingen → Apps → App-store**.
@@ -16,14 +16,15 @@ Vereisten: Home Assistant OS of een andere installatie met Supervisor, op amd64 
 ## Gebruik
 - Kies een bestaande bridge. Camera's, televisies en sloten kunnen als aparte accessoires verschijnen.
 - Zoek op naam of entity_id, selecteer ruimtes, en filter op type, gedeeld, niet gedeeld of dubbele bridge-selectie.
-- De aan/uit-schakelaars bereiden uitsluitend lokale conceptwijzigingen voor. Zij bedienen geen apparaat.
-- Bekijk het verschil en exporteer een JSON-wijzigingsplan. Het plan is geen importbestand en wijzigt niets automatisch.
-- De selectie van losse accessoires is alleen informatief. Verversen, wisselen van bridge of sluiten kan een concept wissen.
-- Voeg het plan desgewenst handmatig toe aan de bestaande HomeKit Bridge via de officiële configuratie. Maak geen nieuwe bridge aan om een bestaande UI-bridge te wijzigen.
+- Maak vóór de praktijktest een volledige Home Assistant-back-up. Open **Niet gedeeld**, selecteer één onbelangrijk apparaat en kies **Controleren**. Bekijk de aantallen en het exacte ID. Alleen **Wijziging toepassen** start de configuratie. De controle vervalt na twee minuten.
+- Bestaande apparaten zijn vergrendeld. De app ondersteunt expliciete selecties en het opheffen van één uitsluiting in een gedeeld domein. Bij afwijkende filters, ontbrekende gegevens of onverwachte configuratiestappen stopt de app. Losse accessoires en YAML blijven alleen-lezen.
+- Open tijdens toepassen geen andere configuratiesessie. De bridge herlaadt en kan kort onbereikbaar zijn. Controleer ook Apple Woning. De app controleert alleen de opgeslagen Home Assistant-selectie.
+- Onderaan kun je het laatste herstelpunt downloaden. Het bevat de oude selectie, filters en de bedoelde toevoeging. Bewaar dit privé. Herstel is handmatig via de bestaande HomeKit Bridge. Het bestand herstelt geen kamers of scènes in Apple Woning.
+- Bij een onzekere uitkomst blokkeert de app verder schrijven. **Opnieuw controleren** leest alleen de gegevens en heft de blokkade op als het verwachte resultaat alsnog is bevestigd. Bij blijvende afwijking controleer je de oorspronkelijke bridge handmatig. Verwijder of reset de bridge niet.
 
 ## Techniek en veiligheid
 
-De app leest actuele entiteitsmetadata via de Supervisor REST-proxy en leest uitsluitend de benodigde Home Assistant-registerbestanden in een **read-only** configuratiemount. De app heeft wel toegang tot de configuratiemap en een Supervisor-token; die rechten zijn gevoelig. De backend biedt alleen vaste GET-routes en deelt nooit ruwe registers, configuraties, codes, toestanden of het token met de browser. Er worden geen Home Assistant-configuraties of pairingbestanden geschreven. Er is geen externe netwerkverbinding behalve de interne Supervisor-proxy tijdens normaal gebruik. De webserver accepteert uitsluitend Supervisor Ingress (172.30.32.2); het zijbalkpaneel is voor admins.
+De app leest Home Assistant-registers via een alleen-lezen koppeling. De app gebruikt de Supervisor-API met beheerdersrechten voor het ophalen van statussen en de bestaande HomeKit-opties. De app schrijft geen Home Assistant-bestanden. Herstelpunten staan in de private app-map /data/homekit-selection. De configuratiestappen kunnen per Core-versie verschillen. Gelijktijdige wijzigingen vanuit Home Assistant zijn niet volledig uit te sluiten.
 
 Het overzicht is een schatting op basis van de gedocumenteerde filterregels en de lokale entiteitsmetadata. Het is geen uitlezing van de werkelijke Apple Woning-koppeling of online status; ook speciale typen, unieke accessory-ID's, apparaat-triggers, inactieve entiteiten, entity support en nog niet naar schijf geschreven instellingen kunnen afwijken. YAML-bridges tonen de laatst door Home Assistant opgeslagen configuratie. Bij een afwijking is de originele HomeKit-integratie leidend. De navigatie, capaciteit en dubbele selectie zijn bedoeld voor controle.
 
@@ -39,10 +40,7 @@ Open http://127.0.0.1:8099. Demo-data is fictief en wordt duidelijk gemarkeerd.
 cd homekit_manager
 python3 -m unittest discover -s tests -v
 ```
-De v0.1 is lokaal getest met demo-inventaris en unit tests. Docker-build en live Home Assistant Ingress zijn nog niet getest op een echte Home Assistant-installatie.
-
-## Volgende stap
-Na een succesvolle proef op de echte installatie: gecontroleerd toepassen via de Home Assistant options flow, met voorvertoning, conflictcontrole, behoud van bestaande bridge-ID's, waarschuwing voor gevolgen voor Apple Woning en bevestiging. Geen directe schrijfbewerkingen aan .storage-bestanden.
+De tests gebruiken gesimuleerde configuratiestappen. Een live praktijktest blijft nodig.
 
 Officiële documentatie:
 - https://www.home-assistant.io/integrations/homekit/
