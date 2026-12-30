@@ -118,3 +118,57 @@ class AdditionTests(unittest.TestCase):
                 return dict(type="form",step_id="bridged_device_triggers",data_schema=[dict(name="devices",default=["trigger"])])
             return self.send(flow,payload)
         self.run_change(climate)
+
+    def test_roundtrip_legacy_point(self):
+        self.run_change()
+        path=a.latest()
+        saved=a.json.loads(path.read_text())
+        saved.pop("operation")
+        path.write_text(a.json.dumps(saved))
+        p=a.restore_plan(self.inv(),"b",path.stem)
+        self.assertEqual(p["operation"],"remove")
+        def remove(flow,payload):
+            result=self.send(flow,payload)
+            if "domains" in payload:result["data_schema"][0]["default"]=["light.old","light.new"]
+            return result
+        result=a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,remove)
+        self.assertEqual(self.target,["light.old"])
+        undo=a.restore_plan(self.inv(),"b",result["checkpoint"])
+        self.assertEqual(undo["operation"],"add")
+        a.execute(undo,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertEqual(self.target,["light.old","light.new"])
+
+    def test_last_entity_and_unknown_action(self):
+        for op in ("remove","delete"):
+            with self.assertRaises(a.Stop):a.plan(self.inv(),"b","light.old",op)
+
+    def test_refuse_wrong_bridge_and_multiple_changes(self):
+        self.run_change()
+        tag=a.latest().stem
+        with self.assertRaises(a.Stop):a.restore_plan(self.inv(),"other",tag)
+        self.target.append("light.other")
+        with self.assertRaises(a.Stop):a.restore_plan(self.inv(),"b",tag)
+        with self.assertRaises(a.Stop):a.restore_plan(self.inv(),"b","../pending")
+
+    def test_remove_confirmation(self):
+        self.run_change()
+        with patch.object(a,"entry",return_value=self.row):
+            preview=a.action("/api/preview",dict(bridge="b",entity="light.new",operation="remove",existing=["light.new","light.old"]),"user",self.inv)
+            with self.assertRaises(a.Stop):a.action("/api/apply",dict(token=preview["token"],backup=True),"user",self.inv)
+
+    def test_whole_domain_remove(self):
+        self.row["options"]["filter"]={"include_domains":["light"]}
+        p=a.plan(self.inv(),"b","light.new","remove")
+        self.assertEqual(p["after"]["exclude_entities"],["light.new"])
+
+    def test_last_of_type_does_not_expand_domain(self):
+        self.row["options"]["filter"]["include_entities"].append("switch.a")
+        self.states.append({"entity_id":"switch.a","state":"off"})
+        p=a.plan(self.inv(),"b","switch.a","remove")
+        def mixed(flow,payload):
+            result=self.send(flow,payload)
+            if not flow:result["data_schema"][1]["default"].append("switch")
+            if "domains" in payload:self.assertEqual(payload["domains"],["light"])
+            return result
+        a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,mixed)
+        self.assertEqual(self.target,["light.old"])

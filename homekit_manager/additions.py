@@ -1,4 +1,4 @@
-"""One reviewed addition through the existing HomeKit options flow."""
+"""One reviewed change through the existing HomeKit options flow."""
 import copy
 import json
 import os
@@ -27,7 +27,7 @@ def domain(eid):
 def selected(inv, bid):
     return sorted(e["id"] for e in inv["entities"] if bid in e["bridges"])
 
-def plan(inv, bid, eid):
+def plan(inv, bid, eid, operation="add"):
     check(not inv.get("demo") and inv.get("states_complete") and not inv.get("warnings"),
           "Volledige actuele gegevens vereist. Vernieuw eerst.")
     bridges = [b for b in inv["bridges"] if b["id"] == bid]
@@ -37,10 +37,14 @@ def plan(inv, bid, eid):
     items = [e for e in inv["entities"] if e["id"] == eid]
     check(len(items) == 1)
     e = items[0]
-    check(e["available"] is True and e["candidate"] and not e["hidden"] and not e["dedicated"] and not e["bridges"],
-          "Kies één beschikbaar, zichtbaar en nog nergens gedeeld apparaat.")
-    old = selected(inv, bid)
-    check(len(old) + b["device_triggers"] + 1 <= 150, "De geschatte capaciteit is bereikt.")
+    check(operation in ("add","remove"))
+    old = selected(inv,bid)
+    check(not e["dedicated"] and e["candidate"] and e["has_state"] and not e["hidden"])
+    if operation=="add":
+        check(e["available"] is True and not e["bridges"],"Kies een beschikbaar en nog nergens gedeeld apparaat.")
+        check(len(old)+b["device_triggers"]+1<=150,"De geschatte capaciteit is bereikt.")
+    else:
+        check(eid in old and len(old)>1,"De laatste entiteit van een bridge kan niet worden verwijderd.")
     f = copy.deepcopy(b["filter"])
     check(not any(f[k] for k in ("exclude_domains","include_entity_globs","exclude_entity_globs")),
           "Deze filterregels kunnen niet veilig worden aangepast.")
@@ -48,16 +52,60 @@ def plan(inv, bid, eid):
     check(not set(groups).intersection(map(domain, inc)) and "camera" not in groups)
     after = copy.deepcopy(f)
     if inc and not exc:
-        check(domain(eid) not in groups and eid not in inc)
-        after["include_entities"].append(eid)
-        mode = "include"
-    elif groups and not inc and eid in exc and domain(eid) in groups:
-        after["exclude_entities"].remove(eid)
-        mode = "exclude"
+        mode="include"
+        check(domain(eid) not in groups,"Dit type wordt als geheel gedeeld. Gebruik de HomeKit-integratie.")
+        if operation=="add":
+            check(eid not in inc)
+            after["include_entities"].append(eid)
+        else:
+            check(eid in inc and len(inc)>1,"De laatste expliciete selectie blijft beschermd.")
+            after["include_entities"].remove(eid)
+    elif groups and not inc and domain(eid) in groups:
+        mode="exclude"
+        if operation=="add":
+            check(eid in exc)
+            after["exclude_entities"].remove(eid)
+        else:
+            check(eid not in exc)
+            after["exclude_entities"].append(eid)
     else:
-        raise Stop("Deze bridge deelt hele typen. Alleen een bestaande uitsluiting kan hier veilig worden opgeheven.")
+        raise Stop("Deze filtercombinatie kan niet veilig worden gewijzigd.")
     return dict(bridge=bid, name=b["name"], port=b["port"], entity=eid, label=e["name"],
-                old=old, before=f, after=after, mode=mode, triggers=b["device_triggers"])
+                operation=operation, old=old, before=f, after=after, mode=mode, triggers=b["device_triggers"])
+
+def target_ids(p):
+    if p.get("operation","add")=="remove":
+        return sorted(set(p["old"])-{p["entity"]})
+    return sorted(p["old"]+[p["entity"]])
+
+def history():
+    result=[]
+    for path in sorted(DATA.glob("[0-9]*.json"),reverse=True):
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{8}",path.stem):
+            continue
+        try:
+            item=json.loads(path.read_text())
+            result.append(dict(id=path.stem,bridge=item["bridge"],count=len(item["old"]),
+                               date=int(path.stat().st_mtime),label=item["label"]))
+        except (ValueError,TypeError,KeyError,OSError):
+            continue
+    return result
+
+def restore_plan(inv,bid,tag):
+    check(isinstance(tag,str) and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{8}",tag))
+    saved=json.loads((DATA/(tag+".json")).read_text())
+    check(saved["bridge"]==bid)
+    old=set(selected(inv,bid))
+    desired=set(saved["old"])
+    diff=old^desired
+    check(diff,"Deze selectie is al actief.")
+    check(len(diff)==1,"Dit herstelpunt verschilt op meerdere apparaten. Kies een recenter herstelpunt.")
+    eid=diff.pop()
+    p=plan(inv,bid,eid,"remove" if eid in old else "add")
+    check(saved["port"]==p["port"] and saved["triggers"]==p["triggers"]
+          and {k:sorted(v) for k,v in saved["before"].items()}=={k:sorted(v) for k,v in p["after"].items()}
+          and target_ids(p)==sorted(desired),"Filterregels of bridge-instellingen zijn gewijzigd. Herstel gestopt.")
+    return p
 
 def entry(bid):
     path = Path("/homeassistant/.storage/core.config_entries")
@@ -100,12 +148,13 @@ def prepare_flow(p, row, send):
     domains = set(old["include_domains"]) | set(map(domain,old["include_entities"]))
     check(init["mode"]["default"]=="bridge" and init["include_exclude_mode"]["default"]==p["mode"]
           and set(init["domains"]["default"])==domains, "Actuele bridge-instellingen wijken af. Vernieuw eerst.")
-    domains.add(domain(p["entity"]))
+    domains=set(p["after"]["include_domains"]) | set(map(domain,p["after"]["include_entities"]))
+    check(domains)
     response = send(flow,dict(mode="bridge",domains=sorted(domains),include_exclude_mode=p["mode"]))
     schema = fields(response,p["mode"])
     key = p["mode"]+"_entities"
-    check(set(schema)=={"entities"} and sorted(schema["entities"]["default"])==sorted(old[key]),
-          "Home Assistant zou bestaande entiteiten overslaan. Toevoegen gestopt.")
+    check(set(schema)=={"entities"} and sorted(schema["entities"]["default"])==sorted(e for e in old[key] if domain(e) in domains),
+          "Home Assistant zou bestaande entiteiten overslaan. Wijziging gestopt.")
     target = p["after"][key]
     if p["mode"]=="include":
         check(domains-set(map(domain,target))==set(old["include_domains"]))
@@ -118,7 +167,7 @@ def prepare_flow(p, row, send):
         response = send(flow,defaults)
     final = fields(response,"bridged_device_triggers")
     check(set(final)=={"devices"} and sorted(final["devices"]["default"])==sorted(row["options"].get("devices",[])),
-          "Bestaande apparaattriggers zouden veranderen. Toevoegen gestopt.")
+          "Bestaande apparaattriggers zouden veranderen. Wijziging gestopt.")
     return flow, {"devices":final["devices"]["default"]}
 
 def checkpoint(p):
@@ -141,14 +190,14 @@ def verify(p,original,row,inventory):
     for key in ("devices","entity_config"):
         check((opts.get(key) or None)==(original["options"].get(key) or None))
     live=inventory()
-    check(not live["warnings"] and live["states_complete"] and selected(live,bid)==sorted(p["old"]+[p["entity"]]))
+    check(not live["warnings"] and live["states_complete"] and selected(live,bid)==target_ids(p))
 
 def execute(p, original, inventory, read=entry, send=post, save=checkpoint):
     bid=p["bridge"]
     check(original==read(bid),"Configuratie gewijzigd. Vernieuw eerst.")
     validate_entry(original,p)
     flow,last = prepare_flow(p,original,send)
-    check(plan(inventory(),bid,p["entity"])==p and read(bid)==original,
+    check(plan(inventory(),bid,p["entity"],p["operation"])==p and read(bid)==original,
           "De selectie is gewijzigd sinds de controle. Vernieuw eerst.")
     tag=save(p)
     pending=DATA/"pending.json"
@@ -167,7 +216,7 @@ def execute(p, original, inventory, read=entry, send=post, save=checkpoint):
             time.sleep(1)
         verify(p,original,row,inventory)
         pending.unlink()
-        return {"message":"Selectie in Home Assistant gecontroleerd. Controleer het nieuwe apparaat in Apple Woning.","checkpoint":tag}
+        return {"message":"Selectie in Home Assistant gecontroleerd. Controleer de wijziging in Apple Woning.","checkpoint":tag}
     except Exception:
         raise Stop("Uitkomst onzeker. Verdere wijzigingen zijn geblokkeerd. Controleer HomeKit Bridge en herstelpunt "+tag+".") from None
 
@@ -188,7 +237,7 @@ def recheck(inventory):
     check(settings_digest(row["data"],row["options"])==info["expected"],
           "De opgeslagen instellingen wijken af. Controleer het herstelpunt en de bridge handmatig.")
     live=inventory()
-    check(live["states_complete"] and not live["warnings"] and selected(live,p["bridge"])==sorted(p["old"]+[p["entity"]]),
+    check(live["states_complete"] and not live["warnings"] and selected(live,p["bridge"])==target_ids(p),
           "Selectie nog niet bevestigd. Controleer de bridge handmatig.")
     pending.unlink()
     return {"message":"De verwachte selectie is bevestigd."}
@@ -203,18 +252,23 @@ def action(route, body, user, inventory):
             if PLANS[token][0]<now:
                 del PLANS[token]
         if route=="/api/preview":
-            check(set(body)=={"bridge","entity","existing"} and isinstance(body["entity"],str))
-            p=plan(inventory(),body["bridge"],body["entity"])
+            if set(body)=={"bridge","restore","existing"}:
+                p=restore_plan(inventory(),body["bridge"],body["restore"])
+            else:
+                check(set(body)=={"bridge","entity","existing","operation"} and isinstance(body["entity"],str))
+                p=plan(inventory(),body["bridge"],body["entity"],body["operation"])
             check(p["old"]==body["existing"],"Selectie veranderd. Vernieuw eerst.")
             row=entry(p["bridge"])
             validate_entry(row,p)
             token=secrets.token_urlsafe(32)
             check(len(PLANS)<32)
             PLANS[token]=(now+120,user,p,row)
-            return {"token":token,"count":len(p["old"]),"label":p["label"],"entity":p["entity"],"bridge":p["name"]}
-        check(route=="/api/apply" and set(body)=={"token","backup"} and body["backup"] is True)
+            return {"token":token,"operation":p["operation"],"count":len(p["old"]),"label":p["label"],"entity":p["entity"],"bridge":p["name"]}
+        check(route=="/api/apply" and set(body) in ({"token","backup"},{"token","backup","confirm_remove"}) and body["backup"] is True)
         item=PLANS.pop(body["token"],None)
         check(item and item[1]==user,"Controle verlopen. Bekijk de wijziging opnieuw.")
+        if item[2]["operation"]=="remove":
+            check(body.get("confirm_remove")==item[2]["entity"],"Verwijderen is niet bevestigd.")
         return execute(item[2],item[3],inventory)
 
 def latest():

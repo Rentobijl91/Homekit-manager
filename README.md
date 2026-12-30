@@ -1,6 +1,6 @@
-# HomeKit Manager · 0.2.0
+# HomeKit Manager · 0.2.1
 
-Bèta voor het bekijken van HomeKit-selecties en het toevoegen van één entiteit per keer aan een bestaande, via de interface ingestelde bridge.
+Bèta voor het bekijken van HomeKit-selecties en het toevoegen of verwijderen van één entiteit per keer aan een bestaande, via de interface ingestelde bridge.
 
 ## Installatie (Home Assistant OS / Supervisor)
 1. Ga in Home Assistant naar **Instellingen → Apps → App-store**.
@@ -16,10 +16,10 @@ Vereisten: Home Assistant OS of een andere installatie met Supervisor, op amd64 
 ## Gebruik
 - Kies een bestaande bridge. Camera's, televisies en sloten kunnen als aparte accessoires verschijnen.
 - Zoek op naam of entity_id, selecteer ruimtes, en filter op type, gedeeld, niet gedeeld of dubbele bridge-selectie.
-- Maak vóór de praktijktest een volledige Home Assistant-back-up. Open **Niet gedeeld**, selecteer één onbelangrijk apparaat en kies **Controleren**. Bekijk de aantallen en het exacte ID. Alleen **Wijziging toepassen** start de configuratie. De controle vervalt na twee minuten.
-- Bestaande apparaten zijn vergrendeld. De app ondersteunt expliciete selecties en het opheffen van één uitsluiting in een gedeeld domein. Bij afwijkende filters, ontbrekende gegevens of onverwachte configuratiestappen stopt de app. Losse accessoires en YAML blijven alleen-lezen.
-- Open tijdens toepassen geen andere configuratiesessie. De bridge herlaadt en kan kort onbereikbaar zijn. Controleer ook Apple Woning. De app controleert alleen de opgeslagen Home Assistant-selectie.
-- Onderaan kun je het laatste herstelpunt downloaden. Het bevat de oude selectie, filters en de bedoelde toevoeging. Bewaar dit privé. Herstel is handmatig via de bestaande HomeKit Bridge. Het bestand herstelt geen kamers of scènes in Apple Woning.
+- Maak een volledige Home Assistant-back-up. Kies een entiteit onder **Gedeeld** om delen te stoppen of onder **Niet gedeeld** om die toe te voegen. Kies **Controleren** en controleer de naam, het ID en de aantallen. De controle blijft twee minuten geldig.
+- Bij verwijderen is een extra bevestiging vereist. De entiteit blijft in Home Assistant. Apple Woning kan de kamer, scènes en automatiseringen voor dit accessoire vergeten. Controleer Apple Woning na het herladen van de bridge. Wijzig de bridge ondertussen niet elders.
+- Onder **Herstelpunten** onderaan staan eerdere selecties van deze bridge, inclusief punten uit 0.2.0. **Herstel bekijken** toont het verschil. Alleen één verschil per stap is toegestaan. Werk bij meerdere wijzigingen terug via de tussenliggende herstelpunten. De vorige selectie wordt opnieuw bewaard vóór het toepassen. Apple-instellingen worden niet hersteld.
+- YAML en losse accessoires blijven alleen-lezen. Onverwachte filtercombinaties, een lege selectie en het verwijderen van de laatste expliciete keuze zijn geblokkeerd. Het meest recente herstelpunt van de app is ook te downloaden. Bewaar dit privé.
 - Bij een onzekere uitkomst blokkeert de app verder schrijven. **Opnieuw controleren** leest alleen de gegevens en heft de blokkade op als het verwachte resultaat alsnog is bevestigd. Bij blijvende afwijking controleer je de oorspronkelijke bridge handmatig. Verwijder of reset de bridge niet.
 
 ## Techniek en veiligheid

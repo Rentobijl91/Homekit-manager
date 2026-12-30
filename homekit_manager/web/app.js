@@ -62,14 +62,26 @@ function choose(id,force=false){
   if(!b)return;
   $("workspace").hidden=false;
   const writable=!inventory.demo&&inventory.states_complete&&!inventory.warnings?.length&&!inventory.pending&&b.mode==="bridge"&&b.source==="ui"&&!b.disabled;
-  document.querySelector(".readonly").textContent=writable?"Alleen toevoegen":"Alleen-lezen";
+  document.querySelector(".readonly").textContent=writable?"Selectie beheren":"Alleen-lezen";
   for(const e of inventory.entities){
     if(e.bridges.includes(id))baseline.add(e.id);
-    if(writable&&!e.bridges.length&&e.available===true&&e.candidate&&!e.dedicated&&!e.hidden)allowed.add(e.id);
+    if(writable&&e.has_state&&e.candidate&&!e.dedicated&&!e.hidden&&(baseline.has(e.id)||(!e.bridges.length&&e.available===true)))allowed.add(e.id);
   }
   $("bridgeTitle").textContent=b.name;
   $("bridgeMeta").textContent=(b.mode==="accessory"?"Los accessoire":"HomeKit Bridge")+(b.port?" · Poort "+b.port:"")+" · "+(b.source==="yaml"?"YAML":"Via Home Assistant ingesteld")+(b.disabled?" · Uitgeschakeld":"");
   $("recheck").hidden=!inventory.pending;
+  const points=(inventory.history||[]).filter(point=>point.bridge===id).sort((a,b)=>b.date-a.date);
+  $("history").hidden=!points.length;
+  $("historyList").replaceChildren();
+  for(const point of points){
+    const row=node("div","entity");
+    const info=node("div","entity-main");
+    info.append(node("strong","",point.count+" entiteiten · "+point.label),node("div","entity-id",new Date(point.date*1000).toLocaleString("nl-NL")));
+    const button=node("button","secondary","Herstel bekijken");
+    button.disabled=!writable;
+    button.onclick=()=>review(point.id);
+    row.append(info,button);$("historyList").append(row);
+  }
   const warnings=[];
   if(inventory.pending)warnings.push("Vorige wijziging niet bevestigd. Controleer de selectie in Home Assistant. Verdere wijzigingen zijn geblokkeerd.");
   if(b.mode==="accessory")warnings.push("Losse accessoires (camera's, tv's en sloten) zijn in deze versie alleen te bekijken.");
@@ -103,7 +115,7 @@ function filtered(ignoreRoom=false){
     if(!$("technical").checked&&e.hidden&&!selected&&!drafts.has(e.id))return false;
     if(domain&&e.domain!==domain)return false;
     if(q&&![e.name,e.id,e.area,e.integration,labels[e.domain]].filter(Boolean).join(" ").toLowerCase().includes(q))return false;
-    if(filter==="selected"&&!selected)return false;
+    if(filter==="selected"&&!baseline.has(e.id))return false;
     if(filter==="unselected"&&baseline.has(e.id))return false;
     if(filter==="duplicate"&&(!selected||!duplicate(e)))return false;
     return true;
@@ -177,7 +189,7 @@ $("technical").addEventListener("change",render);
 $("filters").addEventListener("click",e=>{const target=e.target.closest("[data-filter]");if(target){filter=target.dataset.filter;render()}});
 $("reset").addEventListener("click",()=>{drafts.clear();render()});
 $("export").onclick=()=>{
-  const plan={bridge:current().name,add:changes().map(([id])=>id),remove:[],created_at:new Date().toISOString()};
+  const plan={bridge:current().name,add:reviewed.operation==="add"?[reviewed.entity]:[],remove:reviewed.operation==="remove"?[reviewed.entity]:[],created_at:new Date().toISOString()};
   const url=URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:"application/json"}));
   const link=node("a");link.href=url;link.download="homekit-wijzigingsplan.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 };
@@ -187,7 +199,7 @@ $("recheck").onclick=async()=>{
   catch(e){$("bridgeWarning").textContent=e.message;}
   finally{$("recheck").disabled=false;}
 };
-let ticket=null, busy=false;
+let ticket=null, busy=false, reviewed=null;
 async function requestChange(route,body){
   const res=await fetch("./api/"+route,{method:"POST",headers:{"Content-Type":"application/json","X-HomeKit-Manager":"review"},body:JSON.stringify(body)});
   const data=await res.json();
@@ -197,33 +209,43 @@ async function requestChange(route,body){
 function lockDialog(value){
   busy=value;
   $("closeDialog").disabled=value;
-  $("apply").disabled=value||!ticket||!$("backup").checked;
+  $("apply").disabled=value||!ticket||!$("backup").checked||(reviewed?.operation==="remove"&&!$("removeAck").checked);
 }
 $("dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 $("closeDialog").onclick=()=>$("dialog").close();
 $("backup").onchange=()=>lockDialog(busy);
-$("review").onclick=async()=>{
-  if(busy||changes().length!==1)return;
-  $("export").hidden=false;
-  ticket=null;$("backup").checked=false;$("confirmPanel").hidden=true;
+$("removeAck").onchange=()=>lockDialog(busy);
+$("review").onclick=()=>review(null);
+async function review(restore){
+  if(busy||(!restore&&changes().length!==1))return;
+  if(restore&&changes().length){status("Reset eerst de openstaande wijziging.",true);return;}
+  $("export").hidden=true;
+  reviewed=null;ticket=null;$("backup").checked=false;$("removeAck").checked=false;$("confirmPanel").hidden=true;
   $("diff").textContent="Selectie controleren…";$("dialog").showModal();lockDialog(true);
   try{
-    const d=await requestChange("preview",{bridge:selectedBridge,entity:changes()[0][0],existing:[...baseline].sort()});
-    ticket=d.token;
-    $("diff").replaceChildren(node("strong","",d.bridge+" · "+d.count+" → "+(d.count+1)),
-      node("div","diff-add","+ "+d.label+" ("+d.entity+")"),
-      node("p","",d.count+" behouden · 0 verwijderd. De app bewaart de vorige selectie lokaal."));
-    $("confirmPanel").hidden=false;
+    const body={bridge:selectedBridge,existing:[...baseline].sort()};
+    if(restore)body.restore=restore;
+    else{const [entity,on]=changes()[0];body.entity=entity;body.operation=on?"add":"remove";}
+    const d=await requestChange("preview",body);
+    const remove=d.operation==="remove";
+    reviewed=d;ticket=d.token;
+    $("risk").hidden=!remove;
+    $("apply").textContent=remove?"Uit HomeKit verwijderen":restore?"Selectie herstellen":"Wijziging toepassen";
+    $("apply").classList.toggle("danger",remove);
+    $("diff").replaceChildren(node("strong","",(restore?"Herstel · ":"")+d.bridge+" · "+d.count+" → "+(d.count+(remove?-1:1))),
+      node("div",remove?"diff-remove":"diff-add",(remove?"− ":"+ ")+d.label+" ("+d.entity+")"),
+      node("p","",(remove?d.count-1:d.count)+" behouden · "+(remove?"1 verwijderd":"1 toegevoegd")+". De app bewaart de vorige selectie lokaal."));
+    $("confirmPanel").hidden=false;$("export").hidden=false;
   }catch(e){$("diff").textContent=e.message;}
   finally{lockDialog(false);}
-};
+}
 $("apply").onclick=async()=>{
-  if(!ticket||busy||!$("backup").checked)return;
+  if(!ticket||busy||$("apply").disabled)return;
   $("export").hidden=true;
   const token=ticket;ticket=null;lockDialog(true);$("confirmPanel").hidden=true;
-  $("diff").textContent="Instellingen controleren, toevoegen en opnieuw uitlezen…";
+  $("diff").textContent="Selectie controleren, opslaan en opnieuw uitlezen…";
   try{
-    const result=await requestChange("apply",{token,backup:true});
+    const result=await requestChange("apply",{token,backup:true,confirm_remove:reviewed.operation==="remove"?reviewed.entity:null});
     $("diff").textContent=result.message;
   }catch(e){$("diff").textContent=e.message+" Controleer de actuele selectie voordat je verdergaat.";}
   finally{drafts.clear();await load();lockDialog(false);}

@@ -1,3 +1,8 @@
+# 0.2.1 (bèta)
+- Eén entiteit uit HomeKit verwijderen na extra bevestiging.
+- Herstelpunten per bridge bekijken en een eerdere selectie terugzetten met één verschil per stap.
+- Bescherming tegen het onbedoeld delen van een volledig apparaattype.
+
 # 0.2.0 (bèta)
 - Eén entiteit toevoegen met controle vooraf en bevestiging. Bestaande selecties zijn vergrendeld.
 - Lokaal herstelpunt en controle na de wijziging. Herstel is handmatig.

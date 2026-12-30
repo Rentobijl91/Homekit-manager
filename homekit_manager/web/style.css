@@ -128,3 +128,6 @@ dialog::backdrop{background:#0007}
 #diff{overflow-wrap:anywhere}
 #diff .diff-add{margin:10px 0}
 #checkpoint{color:var(--accent);font-size:14px}
+
+#apply.danger{background:#ae2634;color:white;border-color:#ae2634}
+#risk{color:var(--bad)}
