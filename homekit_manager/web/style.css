@@ -101,3 +101,25 @@ dialog::backdrop{background:#0007}
 #loadError button{margin:17px 0 5px}
 @keyframes pulse{50%{opacity:.45}}
 @media(prefers-reduced-motion:reduce){.loading-card span,.loading-card i{animation:none}}
+.bridge-picker,.roomtools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bridge-picker label{font-weight:650}
+.bridge-picker select{flex:1;max-width:100%;min-width:0}
+.detail{margin:8px 0 14px}
+.roomtools{margin:12px 0 4px}
+.roomtools select{min-width:0;max-width:55%}
+.roomtools button{font-size:13px}
+.roomtools label{margin-left:auto}
+.metrics{gap:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:11px 0;margin-bottom:12px}
+.metric{border:0;border-radius:0;padding:0 15px;box-shadow:none;background:none}
+.metric+.metric{border-left:1px solid var(--line)}
+.metric strong{font-size:22px}
+.metric small:empty{display:none}
+.metric-label{margin-bottom:2px}
+.room-group{margin-bottom:6px;border-radius:12px;box-shadow:none}
+.room-group summary{padding:12px 15px}
+.entity{min-height:54px;padding:7px 15px}
+.entity-icon{width:30px;height:30px}
+.entity-name{font-weight:550}
+.switch{position:relative}
+.switch::before{content:"";position:absolute;inset:-9px -2px}
+@media(max-width:680px){.metrics{grid-template-columns:1.2fr 1fr 1fr}.capacity{grid-column:auto}.metric{padding:0 8px}.metric-label{font-size:11px}.roomtools{gap:7px}.roomtools label{margin-left:0}.bridge-picker label{width:100%}.roomtools button{padding:10px}.roomtools select{max-width:50%}}

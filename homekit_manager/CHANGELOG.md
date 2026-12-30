@@ -1,3 +1,8 @@
+# 0.1.2
+- Nieuwe Python-container voor de Supervisor-verbinding en automatische tweede poging bij tijdelijke fouten.
+- Alleen een expliciete unavailable-status krijgt een waarschuwing per entiteit.
+- Compacte bridgekeuze, inklapbare ruimtes, leesbare namen en optionele technische details.
+
 # 0.1.1
 - Laadscherm met een aparte herstelknop bij verbindingsproblemen.
 - Gedetailleerde, veilige foutcodes voor API, registratiebestanden en weergave.

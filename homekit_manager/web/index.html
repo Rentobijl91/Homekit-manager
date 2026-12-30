@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>HomeKit Manager</title>
-  <link rel="stylesheet" href="style.css?v=0.1.1">
-  <script src="app.js?v=0.1.1" defer></script>
+  <link rel="stylesheet" href="style.css?v=0.1.2">
+  <script src="app.js?v=0.1.2" defer></script>
 </head>
 <body>
   <main class="shell">
     <header class="top">
-      <div class="brand"><div class="brand-mark" aria-hidden="true">⌂</div><div><h1>HomeKit Manager</h1><p>Beheer je HomeKit Bridge · v0.1.1</p></div></div>
+      <div class="brand"><div class="brand-mark" aria-hidden="true">⌂</div><div><h1>HomeKit Manager</h1><p>Beheer je HomeKit Bridge · v0.1.2</p></div></div>
       <button id="refresh" class="secondary icon-button" title="Vernieuwen" aria-label="Vernieuwen">↻</button>
     </header>
     <div id="status" class="notice" role="status">Home Assistant uitlezen…</div>
@@ -23,14 +23,13 @@
     <section id="loadError" class="empty" hidden><h2>Verbinding controleren</h2><p id="errorDetail"></p><button id="retry" class="primary">Opnieuw proberen</button><p>Als dit blijft gebeuren, open Instellingen → Apps → HomeKit Manager → Logboek.</p></section>
     <div id="inventoryWarning" class="notice warning" role="status" hidden></div>
     <section id="dashboard" hidden>
-      <div class="section-title"><h2>Bridges & accessoires</h2><span id="bridgecount"></span></div>
-      <div id="bridges" class="bridges" aria-label="Kies een bridge"></div>
+      <div class="bridge-picker"><label for="bridges">Bridge of accessoire</label><select id="bridges"></select><span id="bridgecount" hidden></span></div>
       <section id="workspace" hidden>
-        <div class="section-title detail"><div><h2 id="bridgeTitle"></h2><p id="bridgeMeta"></p></div><div class="readonly">Alleen-lezen</div></div>
+        <div class="section-title detail"><div><h2 id="bridgeTitle" hidden></h2><p id="bridgeMeta"></p></div><div class="readonly">Conceptmodus</div></div>
         <div class="metrics">
-          <div class="metric capacity"><div class="metric-label">Geselecteerde entiteiten</div><div><strong id="selectedCount">0</strong><span id="maxCount"> / 150</span></div><div id="capacityTrack" class="track"><div id="capacityFill"></div></div><small id="capacityNote"></small></div>
-          <div class="metric"><div class="metric-label">Dubbel gedeeld</div><strong id="duplicates">0</strong><small>In andere actieve bridges</small></div>
-          <div class="metric"><div class="metric-label">Wijzigingen</div><strong id="pendingCount">0</strong><small id="changeSummary">Geen conceptwijzigingen</small></div>
+          <div class="metric capacity"><div class="metric-label">Geselecteerd</div><div><strong id="selectedCount">0</strong><span id="maxCount"> / 150</span></div><div id="capacityTrack" class="track"><div id="capacityFill"></div></div><small id="capacityNote"></small></div>
+          <div class="metric"><div class="metric-label">Dubbel gedeeld</div><strong id="duplicates">0</strong><small></small></div>
+          <div class="metric"><div class="metric-label">Wijzigingen</div><strong id="pendingCount">0</strong><small id="changeSummary"></small></div>
         </div>
         <div id="bridgeWarning" class="notice warning" hidden></div>
         <div class="controls">
@@ -38,7 +37,7 @@
           <select id="domain" aria-label="Filter type"><option value="">Alle typen</option></select>
         </div>
         <div class="filterrow"><div id="filters" class="segments" role="group" aria-label="Filter op selectie"><button data-filter="all" aria-pressed="true">Alle</button><button data-filter="selected" aria-pressed="false">Gedeeld</button><button data-filter="unselected" aria-pressed="false">Niet gedeeld</button><button data-filter="duplicate" aria-pressed="false">Dubbel</button></div><label class="checkbox"><input type="checkbox" id="technical"> Verborgen &amp; diagnostisch</label></div>
-        <div id="rooms" class="room-tabs" aria-label="Filter op ruimte"></div>
+        <div class="roomtools"><select id="rooms" aria-label="Filter op ruimte"></select><button class="secondary" id="expand">Alles uitklappen</button><label class="checkbox"><input type="checkbox" id="ids"> Technische namen</label></div>
         <div id="resultsLabel" class="result-label" aria-live="polite"></div>
         <div id="entities"></div>
         <div class="footer-note">Selectie op basis van Home Assistant-filters, geen garantie dat elk apparaat in Apple Woning is aangemeld. Entiteitsnamen en ruimtes komen uit Home Assistant.</div>

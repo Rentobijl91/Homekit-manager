@@ -7,7 +7,7 @@ function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.classNa
 function current(){return inventory?.bridges.find(b=>b.id===selectedBridge);}
 function isSelected(id){return drafts.has(id)?drafts.get(id):baseline.has(id);}
 function changes(){return [...drafts].filter(([id,on])=>on!==baseline.has(id));}
-function status(text,error=false){$("status").textContent=text;$("status").classList.toggle("error",error);}
+function status(text,error=false){$("status").hidden=!text;$("status").textContent=text;$("status").classList.toggle("error",error);}
 function duplicate(e){return e.bridges.some(id=>id!==selectedBridge);}
 async function load(){
   if(changes().length&&!confirm("Conceptwijzigingen wissen en opnieuw uitlezen?"))return;
@@ -21,7 +21,7 @@ async function load(){
   let stage="APP-VERBINDING", timer;
   try{
     const controller=new AbortController();
-    timer=setTimeout(()=>controller.abort(),18000);
+    timer=setTimeout(()=>controller.abort(),22000);
     const res=await fetch("./api/inventory",{cache:"no-store",signal:controller.signal});
     stage="APP-ANTWOORD-"+res.status;
     let d;
@@ -35,13 +35,14 @@ async function load(){
     // Use safe text values for entities whose integrations supply an unusual friendly name.
     d.entities=d.entities.filter(e=>e&&typeof e.id==="string").map(e=>({...e,name:String(e.name||e.id),area:String(e.area||"Zonder ruimte"),domain:String(e.domain||"onbekend"),integration:String(e.integration||"onbekend"),bridges:Array.isArray(e.bridges)?e.bridges:[]}));
     inventory=d; drafts.clear(); baseline.clear(); allowed.clear();
-    status(d.demo?"Demomodus · Fictieve voorbeeldgegevens. Niets is gekoppeld.":"Home Assistant uitgelezen · Deze app kan niets wijzigen.");
+    status(d.demo?"Demomodus · Fictieve voorbeeldgegevens. Niets is gekoppeld.":"");
+    document.querySelector(".readonly").textContent=d.states_complete===false?"Alleen-lezen":"Conceptmodus";
     $("inventoryWarning").hidden=!d.warnings?.length;
     $("inventoryWarning").textContent=Array.isArray(d.warnings)?d.warnings.join(" "):"";
     $("bridgecount").textContent=d.bridges.length+" gevonden";
     $("empty").hidden=d.bridges.length>0;
     if(d.bridges.length) choose(d.bridges.some(b=>b.id===selectedBridge)?selectedBridge:d.bridges[0].id,true);
-    else {$("workspace").hidden=true;$("bridges").replaceChildren();}
+    else {$("workspace").hidden=true;$("bridges").replaceChildren();$("bridges").disabled=true;}
     $("dashboard").hidden=false;
   }catch(error){
     status("Uitlezen mislukt ("+stage+").",true);
@@ -50,9 +51,11 @@ async function load(){
     $("loadError").hidden=false;
   }finally{clearTimeout(timer);$("loading").hidden=true;$("refresh").disabled=false;}
 }
+const openRooms=new Set();
 function choose(id,force=false){
   if(!force&&id===selectedBridge)return;
-  if(!force&&changes().length&&!confirm("Conceptwijzigingen voor deze bridge wissen?"))return;
+  if(!force&&changes().length&&!confirm("Conceptwijzigingen voor deze bridge wissen?")){$("bridges").value=selectedBridge;return;}
+  openRooms.clear();
   selectedBridge=id;drafts.clear();baseline=new Set();allowed=new Set();filter="all";room="";
   $("query").value="";$("domain").value="";$("technical").checked=false;
   const b=current();
@@ -75,14 +78,17 @@ function choose(id,force=false){
   renderBridges();render();
 }
 function renderBridges(){
-  $("bridges").replaceChildren();
+  const picker=$("bridges");
+  picker.replaceChildren();
+  picker.disabled=!inventory.bridges.length;
   for(const b of inventory.bridges){
-    const button=node("button","bridge"+(b.id===selectedBridge?" selected":""));
-    button.type="button";button.setAttribute("aria-pressed",String(b.id===selectedBridge));
-    const icon=node("span","bridge-icon",b.mode==="accessory"?"▣":"⌂");icon.setAttribute("aria-hidden","true");
-    const content=node("div");content.append(node("strong","",b.name),node("small","",(b.mode==="accessory"?"Accessoire":"Bridge")+" · "+(b.disabled?"Uitgeschakeld":inventory.entities.filter(e=>e.bridges.includes(b.id)).length+" entiteit(en)")));
-    button.append(icon,content,node("span","chevron","›"));button.addEventListener("click",()=>choose(b.id));$("bridges").append(button);
+    const type=b.mode==="accessory"?"Accessoire":"Bridge";
+    picker.append(new Option(b.name+" · "+type+(b.disabled?" · Uitgeschakeld":""),b.id));
   }
+  picker.value=selectedBridge;
+  $("rooms").replaceChildren(new Option("Alle ruimtes",""));
+  const areas=new Set(inventory.entities.filter(e=>current().mode!=="accessory"||baseline.has(e.id)).map(e=>e.area));
+  for(const area of [...areas].sort((a,b)=>a.localeCompare(b,"nl")))$("rooms").append(new Option(area,area));
 }
 function filtered(ignoreRoom=false){
   const q=$("query").value.trim().toLowerCase(), domain=$("domain").value;
@@ -104,35 +110,39 @@ function render(){
   const total=inventory.entities.filter(e=>isSelected(e.id)).length, cap=b.mode==="accessory"?1:150, diff=changes(), added=diff.filter(x=>x[1]).length;
   $("selectedCount").textContent=total;$("maxCount").textContent=" / "+cap;
   $("capacityFill").style.width=Math.min(100,total/cap*100)+"%";$("capacityTrack").classList.toggle("over",total>cap);
-  $("capacityNote").textContent=total>cap?"Boven de HomeKit-limiet":"Schatting · triggers en uitzonderingen niet meegerekend";
+  $("capacityNote").textContent=total>cap?"Boven de HomeKit-limiet":"Geschat";
   $("duplicates").textContent=inventory.entities.filter(e=>isSelected(e.id)&&duplicate(e)).length;
-  $("pendingCount").textContent=diff.length;$("changeSummary").textContent=diff.length?("+"+added+" / −"+(diff.length-added)):"Geen conceptwijzigingen";
+  $("pendingCount").textContent=diff.length;$("changeSummary").textContent=diff.length?("+"+added+" / −"+(diff.length-added)):"";
   $("changes").hidden=!diff.length;$("changeTitle").textContent=diff.length+" conceptwijziging"+(diff.length===1?"":"en");
   document.querySelectorAll("[data-filter]").forEach(n=>n.setAttribute("aria-pressed",String(n.dataset.filter===filter)));
-  const areas=[...new Set(inventory.entities.filter(e=>current().mode!=="accessory"||baseline.has(e.id)).map(e=>e.area))].sort((a,b)=>a.localeCompare(b,"nl"));
-  $("rooms").replaceChildren();
-  for(const area of ["",...areas]){
-    const button=node("button","",area||"Alle ruimtes");button.type="button";button.setAttribute("aria-pressed",String(room===area));button.addEventListener("click",()=>{room=area;render()});$("rooms").append(button);
-  }
   const visible=filtered();
   $("resultsLabel").textContent=visible.length+" entiteit"+(visible.length===1?"":"en");
   const groups=new Map();
   for(const e of visible){if(!groups.has(e.area))groups.set(e.area,[]);groups.get(e.area).push(e);}
-  const previous=new Map([...$("entities").querySelectorAll("details")].map(d=>[d.dataset.area,d.open]));
+  const autoOpen=!!(room||$("query").value.trim()||$("domain").value||filter==="duplicate"||groups.size===1);
+  $("expand").hidden=!groups.size;
+  $("resultsLabel").textContent=groups.size+" ruimte"+(groups.size===1?"":"s")+" · "+$("resultsLabel").textContent;
   $("entities").replaceChildren();
   if(!visible.length){$("entities").append(node("div","empty","Geen entiteiten die aan deze filters voldoen."));return;}
   for(const [area,rows] of [...groups].sort(([a],[b])=>a.localeCompare(b,"nl"))){
-    const detail=node("details","room-group");detail.dataset.area=area;detail.open=previous.get(area)??true;
+    const detail=node("details","room-group");detail.dataset.area=area;detail.open=autoOpen||openRooms.has(area);
+    detail.addEventListener("toggle",()=>{
+      if(!detail.isConnected)return;
+      if(!autoOpen){if(detail.open)openRooms.add(area);else openRooms.delete(area);}
+      updateExpand();
+    });
     const summary=node("summary");summary.append(node("span","",area),node("span","room-count",rows.filter(e=>isSelected(e.id)).length+" / "+rows.length+" gedeeld"));detail.append(summary);
     for(const e of rows.sort((a,b)=>a.name.localeCompare(b.name,"nl"))){
       const on=isSelected(e.id), row=node("div","entity");
       const icon=node("span","entity-icon",glyphs[e.domain]||"◇");icon.setAttribute("aria-hidden","true");
-      const main=node("div","entity-main");main.append(node("div","entity-name",e.name),node("div","entity-id",e.id+" · "+e.integration));
+      const main=node("div","entity-main");main.append(node("div","entity-name",e.name));
+      const info=node("div","entity-id",e.id+" · "+e.integration);
+      info.hidden=!$("ids").checked;main.append(info);
       const flags=node("div","entity-flags");
       if(drafts.has(e.id)&&on!==baseline.has(e.id))flags.append(node("span","flag changed",on?"Concept: toevoegen":"Concept: verwijderen"));
-      if(duplicate(e))flags.append(node("span","flag warning","Ook in andere bridge"));
+      if(on&&duplicate(e))flags.append(node("span","flag warning","Ook in andere bridge"));
       if(e.dedicated&&!baseline.has(e.id))flags.append(node("span","flag","Los accessoire"));
-      if(!e.available)flags.append(node("span","flag warning","Niet beschikbaar"));
+      if(e.available===false)flags.append(node("span","flag warning","Niet beschikbaar"));
       if(!e.candidate)flags.append(node("span","flag warning","Ondersteuning onbekend"));
       if(e.hidden)flags.append(node("span","flag","Technisch"));
       if(flags.children.length)main.append(flags);
@@ -142,7 +152,19 @@ function render(){
     }
     $("entities").append(detail);
   }
+  updateExpand();
 }
+function updateExpand(){
+  $("expand").textContent=$("entities").querySelector("details:not([open])")?"Alles uitklappen":"Alles inklappen";
+}
+$("expand").addEventListener("click",()=>{
+  const open=!!$("entities").querySelector("details:not([open])");
+  for(const detail of $("entities").querySelectorAll("details"))detail.open=open;
+  updateExpand();
+});
+$("bridges").addEventListener("change",()=>choose($("bridges").value));
+$("rooms").addEventListener("change",()=>{room=$("rooms").value;render()});
+$("ids").addEventListener("change",()=>{for(const n of $("entities").querySelectorAll(".entity-id"))n.hidden=!$("ids").checked});
 $("refresh").addEventListener("click",load);
 $("retry").addEventListener("click",load);
 $("query").addEventListener("input",render);

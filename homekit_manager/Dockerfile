@@ -1,5 +1,4 @@
-FROM ghcr.io/home-assistant/base:3.24
-RUN apk add --no-cache python3
+FROM python:3.13-alpine
 WORKDIR /app
 COPY server.py /app/server.py
 COPY web /app/web

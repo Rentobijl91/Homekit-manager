@@ -71,6 +71,26 @@ class LiveInventoryTests(unittest.TestCase):
         self.assertEqual(result["entities"][0]["bridges"],["bridge"])
         self.assertIn("HA-STATES-VERBINDING",str(result["warnings"]))
         self.assertNotIn("internal test message",str(result))
+    def test_status_distinctions(self):
+        for value, expected in [(None,None),("unknown",None),("unavailable",False),("off",True)]:
+            with self.subTest(value=value):
+                states=[] if value is None else [{"entity_id":"light.a","state":value}]
+                data=snapshot([{"domain":"homekit","data":{"filter":{"include_entities":["light.a"]}}}],states,[],[],[])
+                self.assertIs(data["entities"][0]["available"],expected)
+
+    def test_readable_fallback(self):
+        data=snapshot([], [{"entity_id":"binary_sensor.garage_door","state":"off"}], [], [], [])
+        self.assertEqual(data["entities"][0]["name"],"Garage door")
+
+    def test_retry(self):
+        attempts=[]
+        def transient():
+            attempts.append(1)
+            if len(attempts)==1: raise TimeoutError()
+            return [{"entity_id":"light.a","state":"on"}]
+        self.assertTrue(load_live(self.root,transient)["states_complete"])
+        self.assertEqual(len(attempts),2)
+
     def test_missing_config_is_diagnostic(self):
         (self.root/".storage"/"core.config_entries").unlink()
         with self.assertRaises(InventoryError) as err:

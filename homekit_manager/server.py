@@ -11,7 +11,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 FILTER_KEYS = ("include_domains", "include_entity_globs", "include_entities",
                "exclude_domains", "exclude_entity_globs", "exclude_entities")
 DOMAINS = set("alarm_control_panel automation binary_sensor button camera climate cover device_tracker fan humidifier input_boolean input_button input_select lawn_mower light lock media_player person remote scene script select sensor switch vacuum valve water_heater".split())
@@ -70,6 +70,16 @@ def accessory_only(eid, attrs):
     domain = eid.split(".", 1)[0]
     return domain in ("camera", "lock") or (domain == "media_player" and attrs.get("device_class") in ("tv", "receiver")) or (domain == "remote" and bool(attrs.get("activity_list")))
 
+def display_name(eid, attrs, reg, dev):
+    for value in (attrs.get("friendly_name"), reg.get("name"), reg.get("original_name")):
+        if isinstance(value, (str, int, float)) and str(value).strip() and value != eid:
+            return str(value).strip()
+    label = eid.partition(".")[2].replace("_", " ").strip()
+    device = dev.get("name_by_user")
+    if device and eid.startswith(("binary_sensor.", "light.", "cover.", "climate.")):
+        return name_text(device, label)
+    return label[:1].upper() + label[1:] if label else eid
+
 def snapshot(entries, states, entities, devices, areas, states_complete=True, warnings=None):
     area_map = {a["id"]: name_text(a.get("name"), "Onbekende ruimte") for a in records(areas) if isinstance(a.get("id"), str)}
     device_map = {d["id"]: d for d in records(devices) if isinstance(d.get("id"), str)}
@@ -120,11 +130,11 @@ def snapshot(entries, states, entities, devices, areas, states_complete=True, wa
                     continue
                 active.append(b["id"])
         result.append({
-            "id": eid, "name": name_text(attrs.get("friendly_name"), reg.get("name"), reg.get("original_name"), eid),
+            "id": eid, "name": display_name(eid, attrs, reg, dev),
             "domain": eid.split(".", 1)[0], "area": area_map.get(safe_key(reg.get("area_id")) or safe_key(dev.get("area_id")), "Zonder ruimte"),
             "integration": name_text(reg.get("platform"), "onbekend"),
             "hidden": hidden, "candidate": candidate, "dedicated": dedicated,
-            "available": bool(state) and state.get("state") not in ("unavailable", "unknown"),
+            "available": None if state.get("state") in (None, "unknown", "") else state["state"] != "unavailable",
             "has_state": bool(state), "bridges": active,
         })
     return {"version": VERSION, "demo": False, "bridges": bridges, "entities": result, "states_complete": states_complete, "warnings": warnings or []}
@@ -176,7 +186,7 @@ def load_states():
     req = Request("http://supervisor/core/api/states", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"})
     with build_opener(NoRedirect()).open(req, timeout=8) as res:
         states = json.load(res)
-    if not isinstance(states, list):
+    if not isinstance(states, list) or not any(isinstance(s, dict) and s.get("entity_id") for s in states):
         raise ValueError("unexpected states schema")
     return states
 
@@ -204,10 +214,17 @@ def load_live(root=None, states_loader=load_states):
     areas = optional_registry("core.area_registry", "areas", "Ruimteregister")
     states_complete = True
     try:
-        states = states_loader()
+        for attempt in range(2):
+            try:
+                states = states_loader()
+                break
+            except (TimeoutError, URLError) as exc:
+                if attempt or isinstance(exc, HTTPError) and exc.code < 500:
+                    raise
+                time.sleep(.4)
     except Exception as exc:
         code = exc.code if isinstance(exc, InventoryError) else "HA-STATES-" + error_code(exc)
-        warnings.append(f"Actuele entiteiten niet beschikbaar ({code}); selectie geschat uit opgeslagen registers. Conceptwijzigingen zijn tijdelijk uitgeschakeld.")
+        warnings.append(f"Geen actuele statussen ({code}). Je ziet de opgeslagen selectie. Vernieuw om opnieuw te verbinden.")
         states, states_complete = [], False
     if not states_complete and not entities:
         raise InventoryError("HK-INVENTARIS", "Zowel actuele entiteiten als het entiteitsregister zijn niet beschikbaar. " + " ".join(warnings))

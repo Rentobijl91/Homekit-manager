@@ -1,4 +1,4 @@
-# HomeKit Manager · 0.1.1
+# HomeKit Manager · 0.1.2
 
 Een zelfstandige, lokale Home Assistant-app (voorheen add-on) die de bestaande **HomeKit Bridge**-integratie intact laat. Versie 0.1 is een veilige proefversie: inventarisatie en een wijzigingsconcept, niet automatisch configureren.
 
@@ -11,7 +11,7 @@ Een zelfstandige, lokale Home Assistant-app (voorheen add-on) die de bestaande *
 
 Als alternatief kun je de map `homekit_manager` uit deze repository onder `/addons/` plaatsen als lokale app.
 
-Vereisten: Home Assistant OS of een andere installatie met Supervisor, op amd64 of aarch64. De Docker-build haalt de officiële Home Assistant-basisimage en Python op. Een herstart van Home Assistant Core is niet nodig.
+Vereisten: Home Assistant OS of een andere installatie met Supervisor, op amd64 of aarch64. De Docker-build gebruikt de officiële Python 3.13 Alpine-image. Een herstart van Home Assistant Core is niet nodig.
 
 ## Gebruik
 - Kies een bestaande bridge. Camera's, televisies en sloten kunnen als aparte accessoires verschijnen.
