@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const labels={light:"Verlichting",climate:"Verwarming",cover:"Gordijnen",camera:"Camera's",alarm_control_panel:"Alarm",media_player:"Media",binary_sensor:"Binaire sensoren",sensor:"Sensoren",scene:"Scènes",switch:"Schakelaars",input_boolean:"Helpers",script:"Scripts",automation:"Automatiseringen"};
 const glyphs={light:"☀",climate:"◉",cover:"▥",camera:"◉",alarm_control_panel:"⬡",media_player:"▣",binary_sensor:"◈",sensor:"◈",scene:"✧",switch:"⏻",input_boolean:"⏻",script:"≡",automation:"↻",lock:"▣"};
-let inventory=null, selectedBridge=null, filter="selected", room="", drafts=new Map(), baseline=new Set(), allowed=new Set();
+let inventory=null, selectedBridge=null, filter="selected", room="", tab="devices", drafts=new Map(), baseline=new Set(), allowed=new Set();
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function current(){return inventory?.bridges.find(b=>b.id===selectedBridge);}
 function isSelected(id){return drafts.has(id)?drafts.get(id):baseline.has(id);}
@@ -44,6 +44,7 @@ async function load(){
     if(d.bridges.length) choose(d.bridges.some(b=>b.id===selectedBridge)?selectedBridge:d.bridges[0].id,true);
     else {$("workspace").hidden=true;$("bridges").replaceChildren();$("bridges").disabled=true;}
     $("dashboard").hidden=false;
+    showTab(d.bridges.length?tab:"settings");
   }catch(error){
     status("Uitlezen mislukt ("+stage+").",true);
     const detail=stage==="APP-WEERGAVE"?"De inventaris is ontvangen, maar de app kon deze niet weergeven.":error.name==="AbortError"?"De app antwoordt niet op tijd.":stage==="APP-VERBINDING"?"De verbinding via Home Assistant Ingress is mislukt.":String(error.message||"Onbekende fout.");
@@ -84,14 +85,10 @@ function choose(id,force=false){
   }
   const warnings=[];
   if(inventory.pending)warnings.push("Vorige wijziging niet bevestigd. Controleer de selectie in Home Assistant. Verdere wijzigingen zijn geblokkeerd.");
-  if(b.mode==="accessory")warnings.push("Losse accessoires (camera's, tv's en sloten) zijn in deze versie alleen te bekijken.");
-  if(b.source==="yaml")warnings.push("Deze bridge is met YAML ingesteld. Beheer deze via de bestaande YAML-configuratie.");
-  if(b.disabled)warnings.push("Deze integratie is uitgeschakeld; selectie voor deze bridge wordt niet als actief getoond.");
-  if(b.device_triggers)warnings.push(b.device_triggers+" apparaat-triggerselectie(s) tellen mogelijk extra accessoires mee.");
   $("bridgeWarning").hidden=!warnings.length;$("bridgeWarning").textContent=warnings.join(" ");
   $("domain").replaceChildren(new Option("Alle typen",""));
   [...new Set(inventory.entities.map(e=>e.domain))].sort((a,b)=>(labels[a]||a).localeCompare(labels[b]||b,"nl")).forEach(d=>$("domain").append(new Option(labels[d]||d,d)));
-  renderBridges();render();
+  renderBridges();render();renderRooms();renderSettings();
 }
 function renderBridges(){
   const picker=$("bridges");
@@ -156,13 +153,13 @@ function render(){
       info.hidden=!$("ids").checked;main.append(info);
       const flags=node("div","entity-flags");
       if(drafts.has(e.id)&&on!==baseline.has(e.id))flags.append(node("span","flag changed",on?"Concept: toevoegen":"Concept: verwijderen"));
-      if(on&&duplicate(e))flags.append(node("span","flag warning","Ook in andere bridge"));
+      if(on&&duplicate(e))flags.append(node("span","flag","Ook in andere bridge"));
       if(e.dedicated&&!baseline.has(e.id))flags.append(node("span","flag","Los accessoire"));
-      if(e.available===false)flags.append(node("span","flag warning","Niet beschikbaar"));
-      if(!e.candidate)flags.append(node("span","flag warning","Ondersteuning onbekend"));
+      if(e.available===false&&$("technical").checked)flags.append(node("span","flag","Niet beschikbaar"));
+      if(!e.candidate&&$("technical").checked)flags.append(node("span","flag","Ondersteuning onbekend"));
       if(e.hidden)flags.append(node("span","flag","Technisch"));
       if(flags.children.length)main.append(flags);
-      const toggle=node("button","switch");toggle.type="button";toggle.setAttribute("role","switch");toggle.setAttribute("aria-label",e.name+" delen met HomeKit (concept)");toggle.setAttribute("aria-checked",String(on));toggle.disabled=!allowed.has(e.id)||(drafts.size>0&&!drafts.has(e.id));
+      const toggle=node("button","switch");toggle.type="button";toggle.setAttribute("role","switch");toggle.setAttribute("aria-label",e.name+" delen met HomeKit (concept)");toggle.setAttribute("aria-checked",String(on));toggle.disabled=!allowed.has(e.id);
       toggle.addEventListener("click",()=>{const next=!isSelected(e.id);if(next===baseline.has(e.id))drafts.delete(e.id);else drafts.set(e.id,next);render();const item=[...$("entities").querySelectorAll("button[role=switch]")].find(btn=>btn.getAttribute("aria-label")===toggle.getAttribute("aria-label"));item?.focus({preventScroll:true});});
       row.append(icon,main,toggle);detail.append(row);
     }
@@ -189,14 +186,14 @@ $("technical").addEventListener("change",render);
 $("filters").addEventListener("click",e=>{const target=e.target.closest("[data-filter]");if(target){filter=target.dataset.filter;render()}});
 $("reset").addEventListener("click",()=>{drafts.clear();render()});
 $("export").onclick=()=>{
-  const plan={bridge:current().name,add:reviewed.operation==="add"?[reviewed.entity]:[],remove:reviewed.operation==="remove"?[reviewed.entity]:[],created_at:new Date().toISOString()};
+  const plan={bridge:current().name,add:reviewed.changes.filter(c=>c.operation==="add").map(c=>c.entity),remove:reviewed.changes.filter(c=>c.operation==="remove").map(c=>c.entity),created_at:new Date().toISOString()};
   const url=URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:"application/json"}));
   const link=node("a");link.href=url;link.download="homekit-wijzigingsplan.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 };
 $("recheck").onclick=async()=>{
   $("recheck").disabled=true;
   try{const result=await requestChange("recheck",{});await load();status(result.message);}
-  catch(e){$("bridgeWarning").textContent=e.message;}
+  catch(e){$("bridgeWarning").hidden=false;$("bridgeWarning").textContent=e.message;}
   finally{$("recheck").disabled=false;}
 };
 let ticket=null, busy=false, reviewed=null;
@@ -209,32 +206,35 @@ async function requestChange(route,body){
 function lockDialog(value){
   busy=value;
   $("closeDialog").disabled=value;
-  $("apply").disabled=value||!ticket||!$("backup").checked||(reviewed?.operation==="remove"&&!$("removeAck").checked);
+  $("apply").disabled=value||!ticket;
 }
 $("dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 $("closeDialog").onclick=()=>$("dialog").close();
-$("backup").onchange=()=>lockDialog(busy);
-$("removeAck").onchange=()=>lockDialog(busy);
 $("review").onclick=()=>review(null);
 async function review(restore){
-  if(busy||(!restore&&changes().length!==1))return;
+  if(busy||(!restore&&!changes().length))return;
   if(restore&&changes().length){status("Reset eerst de openstaande wijziging.",true);return;}
   $("export").hidden=true;
-  reviewed=null;ticket=null;$("backup").checked=false;$("removeAck").checked=false;$("confirmPanel").hidden=true;
+  reviewed=null;ticket=null;$("confirmPanel").hidden=true;
   $("diff").textContent="Selectie controleren…";$("dialog").showModal();lockDialog(true);
   try{
     const body={bridge:selectedBridge,existing:[...baseline].sort()};
     if(restore)body.restore=restore;
-    else{const [entity,on]=changes()[0];body.entity=entity;body.operation=on?"add":"remove";}
+    else body.changes=changes().map(([entity,on])=>({entity,operation:on?"add":"remove"}));
     const d=await requestChange("preview",body);
-    const remove=d.operation==="remove";
+    const removes=d.changes.filter(c=>c.operation==="remove").length, adds=d.changes.length-removes;
     reviewed=d;ticket=d.token;
-    $("risk").hidden=!remove;
-    $("apply").textContent=remove?"Uit HomeKit verwijderen":restore?"Selectie herstellen":"Wijziging toepassen";
-    $("apply").classList.toggle("danger",remove);
-    $("diff").replaceChildren(node("strong","",(restore?"Herstel · ":"")+d.bridge+" · "+d.count+" → "+(d.count+(remove?-1:1))),
-      node("div",remove?"diff-remove":"diff-add",(remove?"− ":"+ ")+d.label+" ("+d.entity+")"),
-      node("p","",(remove?d.count-1:d.count)+" behouden · "+(remove?"1 verwijderd":"1 toegevoegd")+". De app bewaart de vorige selectie lokaal."));
+    $("risk").hidden=!removes;
+    $("apply").textContent=removes?"Toepassen · "+removes+" verwijderen":restore?"Selectie herstellen":"Wijzigingen toepassen";
+    $("apply").classList.toggle("danger",!!removes);
+    $("diff").replaceChildren(node("strong","",(restore?"Herstel · ":"")+d.bridge+" · "+d.count+" → "+d.target_count),
+      node("p","",(d.count-removes)+" behouden · "+adds+" toegevoegd · "+removes+" verwijderd"));
+    const list=node("div","review-list");
+    for(const c of d.changes){
+      const entity=inventory.entities.find(e=>e.id===c.entity);
+      list.append(node("div",c.operation==="remove"?"diff-remove":"diff-add",(c.operation==="remove"?"− ":"+ ")+c.label+" · "+(entity?.area||c.entity)));
+    }
+    $("diff").append(list);
     $("confirmPanel").hidden=false;$("export").hidden=false;
   }catch(e){$("diff").textContent=e.message;}
   finally{lockDialog(false);}
@@ -245,9 +245,61 @@ $("apply").onclick=async()=>{
   const token=ticket;ticket=null;lockDialog(true);$("confirmPanel").hidden=true;
   $("diff").textContent="Selectie controleren, opslaan en opnieuw uitlezen…";
   try{
-    const result=await requestChange("apply",{token,backup:true,confirm_remove:reviewed.operation==="remove"?reviewed.entity:null});
+    const result=await requestChange("apply",{token,confirmed:true,confirm_remove:reviewed.changes.filter(c=>c.operation==="remove").map(c=>c.entity).sort()});
     $("diff").textContent=result.message;
   }catch(e){$("diff").textContent=e.message+" Controleer de actuele selectie voordat je verdergaat.";}
   finally{drafts.clear();await load();lockDialog(false);}
 };
+// A room suggestion is not an Apple Home room assignment. Completion is local to this browser.
+let doneRooms=new Set();
+try{doneRooms=new Set(JSON.parse(localStorage.getItem("homekit-manager-room-checklist")||"[]"));}catch{}
+function saveRooms(){try{localStorage.setItem("homekit-manager-room-checklist",JSON.stringify([...doneRooms]));}catch{}}
+function showTab(next){
+  tab=next;
+  for(const name of ["devices","rooms","settings"]){
+    const button=$("tab"+name[0].toUpperCase()+name.slice(1));
+    button.classList.toggle("active",name===next);button.setAttribute("aria-pressed",String(name===next));
+  }
+  $("devicePanel").hidden=next!=="devices";
+  $("roomPanel").hidden=next!=="rooms";
+  $("settingsPanel").hidden=next!=="settings";
+  $("createBridge").hidden=next!=="settings"&&!!inventory?.bridges.length;
+}
+for(const name of ["Devices","Rooms","Settings"])$("tab"+name).onclick=()=>showTab(name.toLowerCase());
+function renderRooms(){
+  const tasks=(inventory.room_suggestions||[]).filter(t=>t.bridge===selectedBridge);
+  const remaining=tasks.filter(t=>!doneRooms.has(t.key)).length;
+  $("roomBadge").textContent=remaining?"("+remaining+")":"";
+  $("roomRemaining").textContent=remaining+" te verplaatsen";
+  $("roomTasks").replaceChildren();
+  if(!tasks.length)$("roomTasks").append(node("div","empty","Nieuwe apparaten verschijnen hier na het toepassen."));
+  const groups=new Map();
+  for(const t of tasks){if(!groups.has(t.area))groups.set(t.area,[]);groups.get(t.area).push(t);}
+  for(const [area,rows] of [...groups].sort(([a],[b])=>a.localeCompare(b,"nl"))){
+    const section=node("section","room-group");section.append(node("div","suggested-room",area));
+    for(const t of rows){
+      const label=node("label","entity room-task");const check=node("input");check.type="checkbox";check.checked=doneRooms.has(t.key);
+      check.onchange=()=>{if(check.checked)doneRooms.add(t.key);else doneRooms.delete(t.key);saveRooms();renderRooms();};
+      label.append(check,node("span","entity-name",t.name));section.append(label);
+    }
+    $("roomTasks").append(section);
+  }
+  $("roomOverview").replaceChildren();
+  const areas=new Map();
+  for(const e of inventory.entities.filter(e=>baseline.has(e.id))){if(!areas.has(e.area))areas.set(e.area,[]);areas.get(e.area).push(e);}
+  for(const [area,rows] of [...areas].sort(([a],[b])=>a.localeCompare(b,"nl"))){
+    $("roomOverview").append(node("div","suggested-room",area));
+    for(const e of rows.sort((a,b)=>a.name.localeCompare(b.name,"nl")))$("roomOverview").append(node("div","entity",e.name));
+  }
+}
+function renderSettings(){
+  const b=current();if(!b)return;
+  const settings=$("settingsInfo");settings.replaceChildren();
+  function line(label,value){const row=node("div","setting-line");row.append(node("strong","",label),node("span","",String(value)));settings.append(row);}
+  line("Naam",b.name);line("Type",b.mode==="bridge"?"Bridge":"Accessoire");line("Poort",b.port||"—");line("Configuratie",b.source==="yaml"?"YAML":"Home Assistant");
+  line("Apparaattriggers",b.device_triggers);
+  for(const [key,label] of Object.entries({include_domains:"Gedeelde typen",include_entities:"Expliciet gedeeld",exclude_entities:"Uitgesloten",exclude_domains:"Uitgesloten typen",include_entity_globs:"Inclusiepatronen",exclude_entity_globs:"Exclusiepatronen"})){
+    const values=b.filter?.[key]||[];if(values.length)line(label,key.endsWith("_entities")?values.length:values.join(", "));
+  }
+}
 load();

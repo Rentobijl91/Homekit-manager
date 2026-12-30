@@ -131,3 +131,6 @@ dialog::backdrop{background:#0007}
 
 #apply.danger{background:#ae2634;color:white;border-color:#ae2634}
 #risk{color:var(--bad)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}.tabs button.active{background:var(--accent,#007d78);color:var(--surface);border-color:transparent}.link-button{display:inline-flex;color:var(--ink);text-decoration:none;align-items:center;margin:10px 0}.suggested-room{padding:14px 18px;font-weight:700;border-bottom:1px solid var(--line,#dce3e4)}.room-task{cursor:pointer;gap:14px}.room-task input{width:20px;height:20px;accent-color:#007d78}.room-task input:checked+span{text-decoration:line-through;opacity:.65}#roomTasks .room-group{margin-bottom:10px}.setting-line{display:flex;justify-content:space-between;gap:18px;padding:13px 18px;border-bottom:1px solid var(--line,#dce3e4);overflow-wrap:anywhere}.setting-line:last-child{border-bottom:0}.setting-line span{text-align:right}.muted{color:var(--muted,#667879)}.review-list{max-height:42vh;overflow:auto}.create-bridge{margin-top:12px}
+
+#roomPanel>.muted{margin:0 0 16px} #settingsPanel #checkpoint{display:block;color:var(--accent);margin-top:12px}

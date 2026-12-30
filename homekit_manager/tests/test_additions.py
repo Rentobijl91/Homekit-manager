@@ -172,3 +172,65 @@ class AdditionTests(unittest.TestCase):
             return result
         a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,mixed)
         self.assertEqual(self.target,["light.old"])
+
+    def batch(self,*changes):
+        return a.batch_plan(self.inv(),"b",[dict(entity="light."+eid,operation=op) for eid,op in changes])
+
+    def test_batch_and_verified_room_suggestions(self):
+        p=self.batch(("new","add"),("other","add"))
+        self.assertEqual(a.target_ids(p),["light.new","light.old","light.other"])
+        self.assertEqual(a.room_suggestions(self.inv()),[])
+        result=a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertEqual(self.target,["light.old","light.new","light.other"])
+        self.assertEqual({e["entity"] for e in a.room_suggestions(self.inv())},{"light.new","light.other"})
+        undo=a.restore_plan(self.inv(),"b",result["checkpoint"])
+        self.assertEqual(a.target_ids(undo),["light.old"])
+        def remove(flow,payload):
+            result=self.send(flow,payload)
+            if "domains" in payload:result["data_schema"][0]["default"]=["light.old","light.new","light.other"]
+            return result
+        a.execute(undo,copy.deepcopy(self.row),self.inv,lambda _:self.row,remove)
+        self.assertEqual(a.room_suggestions(self.inv()),[])
+
+    def test_batch_mixed_same_bridge(self):
+        self.row["options"]["filter"]["include_entities"]=["light.old","light.other"]
+        p=self.batch(("new","add"),("old","remove"))
+        self.assertEqual(p["after"]["include_entities"],["light.other","light.new"])
+        self.assertEqual(a.target_ids(p),["light.new","light.other"])
+        self.assertEqual(a.current_plan(self.inv(),p),p)
+
+    def test_batch_refuses_empty_duplicates_capacity(self):
+        self.row["options"]["filter"]["include_entities"]=["light.old","light.other"]
+        for changes in [(("old","remove"),("other","remove")),(("new","add"),("new","add"))]:
+            with self.assertRaises(a.Stop):self.batch(*changes)
+        self.row["options"]["filter"]["include_entities"]=["light.old"]
+        self.row["options"]["devices"]=[str(i) for i in range(148)]
+        with self.assertRaises(a.Stop):self.batch(("new","add"),("other","add"))
+
+    def test_batch_group_exclusions(self):
+        self.row["options"]["filter"]={"include_domains":["light"],"exclude_entities":["light.new","light.other"]}
+        p=self.batch(("new","add"),("other","add"))
+        self.assertEqual(p["after"]["exclude_entities"],[])
+        self.assertEqual(a.target_ids(p),["light.new","light.old","light.other"])
+
+    def test_batch_removal_requires_exact_ack(self):
+        self.row["options"]["filter"]["include_entities"]=["light.old","light.new","light.other"]
+        with patch.object(a,"entry",return_value=self.row),patch.object(a,"execute") as execute:
+            body=dict(bridge="b",existing=["light.new","light.old","light.other"],changes=[
+                dict(entity="light.new",operation="remove"),dict(entity="light.other",operation="remove")])
+            for ack in [[],["light.new"]]:
+                review=a.action("/api/preview",body,"user",self.inv)
+                with self.assertRaises(a.Stop):
+                    a.action("/api/apply",dict(token=review["token"],confirmed=True,confirm_remove=ack),"user",self.inv)
+            execute.assert_not_called()
+            review=a.action("/api/preview",body,"user",self.inv)
+            a.action("/api/apply",dict(token=review["token"],confirmed=True,confirm_remove=["light.new","light.other"]),"user",self.inv)
+            execute.assert_called_once()
+
+    def test_unverified_room_suggestions_are_not_shown(self):
+        p=self.batch(("new","add"),("other","add"))
+        tag=a.checkpoint(p)
+        self.row["options"]["filter"]["include_entities"]=p["after"]["include_entities"]
+        self.assertEqual(a.room_suggestions(self.inv()),[])
+        a.complete(p,tag)
+        self.assertEqual(len(a.room_suggestions(self.inv())),2)

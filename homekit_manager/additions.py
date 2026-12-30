@@ -1,4 +1,4 @@
-"""One reviewed change through the existing HomeKit options flow."""
+"""Reviewed selection changes through the existing HomeKit options flow."""
 import copy
 import json
 import os
@@ -73,10 +73,72 @@ def plan(inv, bid, eid, operation="add"):
     return dict(bridge=bid, name=b["name"], port=b["port"], entity=eid, label=e["name"],
                 operation=operation, old=old, before=f, after=after, mode=mode, triggers=b["device_triggers"])
 
+def change_list(p):
+    return p.get("changes") or [dict(entity=p["entity"], label=p["label"], operation=p.get("operation","add"))]
+
+def batch_plan(inv,bid,changes):
+    check(isinstance(changes,list) and 1<=len(changes)<=150)
+    check(all(isinstance(c,dict) and set(c)=={"entity","operation"} and isinstance(c["entity"],str)
+              and c["operation"] in ("add","remove") for c in changes))
+    check(len({c["entity"] for c in changes})==len(changes),"Dubbele wijziging.")
+    # Each operation passes the existing conservative per-entity checks.
+    plans=[plan(inv,bid,c["entity"],c["operation"]) for c in changes]
+    if len(plans)==1:
+        return plans[0]
+    p=copy.deepcopy(plans[0])
+    p["changes"]=[dict(entity=q["entity"],label=q["label"],operation=q["operation"]) for q in plans]
+    p["label"]=str(len(plans))+" wijzigingen"
+    p["operation"]="batch"
+    p["after"]=copy.deepcopy(p["before"])
+    for q in plans:
+        check(q["mode"]==p["mode"] and q["before"]==p["before"])
+        key=p["mode"]+"_entities"
+        removed=set(q["before"][key])-set(q["after"][key])
+        added=set(q["after"][key])-set(q["before"][key])
+        p["after"][key]=[eid for eid in p["after"][key] if eid not in removed]+sorted(added)
+    check(target_ids(p),"De laatste entiteit blijft beschermd.")
+    check(len(target_ids(p))+p["triggers"]<=150,"De geschatte capaciteit is bereikt.")
+    if p["mode"]=="include":
+        check(p["after"]["include_entities"],"De laatste expliciete selectie blijft beschermd.")
+    return p
+
 def target_ids(p):
-    if p.get("operation","add")=="remove":
-        return sorted(set(p["old"])-{p["entity"]})
-    return sorted(p["old"]+[p["entity"]])
+    target=set(p["old"])
+    for c in change_list(p):
+        if c["operation"]=="remove":
+            target.discard(c["entity"])
+        else:
+            target.add(c["entity"])
+    return sorted(target)
+
+def current_plan(inv,p):
+    return batch_plan(inv,p["bridge"],[dict(entity=c["entity"],operation=c["operation"]) for c in change_list(p)])
+
+def complete(p,tag):
+    """Only verified checkpoints become suggestions for Apple Woning."""
+    marker=DATA/(tag+".verified")
+    marker.touch(mode=0o600,exist_ok=True)
+
+def room_suggestions(inv):
+    # Latest verified operation per entity/bridge wins; never report unverified changes.
+    current={(b["id"],e["id"]):e for e in inv["entities"] for b in inv["bridges"] if b["id"] in e["bridges"]}
+    seen=set()
+    result=[]
+    for marker in sorted(DATA.glob("*.verified"),key=lambda path:(path.stat().st_mtime_ns,path.name),reverse=True):
+        if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-f0-9]{8}",marker.stem):
+            continue
+        try:
+            p=json.loads(marker.with_suffix(".json").read_text())
+            for c in change_list(p):
+                pair=(p["bridge"],c["entity"])
+                if pair in seen:continue
+                seen.add(pair)
+                if c["operation"]=="add" and pair in current:
+                    e=current[pair]
+                    result.append(dict(bridge=pair[0],entity=pair[1],name=e["name"],area=e["area"],key=marker.stem+":"+pair[1]))
+        except (ValueError,TypeError,KeyError,OSError):
+            continue
+    return result
 
 def history():
     result=[]
@@ -99,9 +161,19 @@ def restore_plan(inv,bid,tag):
     desired=set(saved["old"])
     diff=old^desired
     check(diff,"Deze selectie is al actief.")
-    check(len(diff)==1,"Dit herstelpunt verschilt op meerdere apparaten. Kies een recenter herstelpunt.")
-    eid=diff.pop()
-    p=plan(inv,bid,eid,"remove" if eid in old else "add")
+    check(len(diff)==1 or saved.get("changes"),"Kies een recenter herstelpunt.")
+    # A batch restore must undo exactly the saved batch, not unrelated subsequent edits.
+    if saved.get("changes"):
+        check(old==set(target_ids(saved)),"Kies een recenter herstelpunt.")
+        bridge=next((b for b in inv["bridges"] if b["id"]==bid),None)
+        check(bridge and {k:sorted(v) for k,v in bridge["filter"].items()}==
+              {k:sorted(v) for k,v in saved["after"].items()},"Filterregels zijn intussen gewijzigd.")
+        # Reverse order restores deterministic filter list order where possible.
+        ordered=[c["entity"] for c in reversed(change_list(saved)) if c["entity"] in diff]
+        check(set(ordered)==diff)
+    else:
+        ordered=sorted(diff)
+    p=batch_plan(inv,bid,[dict(entity=eid,operation="remove" if eid in old else "add") for eid in ordered])
     check(saved["port"]==p["port"] and saved["triggers"]==p["triggers"]
           and {k:sorted(v) for k,v in saved["before"].items()}=={k:sorted(v) for k,v in p["after"].items()}
           and target_ids(p)==sorted(desired),"Filterregels of bridge-instellingen zijn gewijzigd. Herstel gestopt.")
@@ -197,7 +269,7 @@ def execute(p, original, inventory, read=entry, send=post, save=checkpoint):
     check(original==read(bid),"Configuratie gewijzigd. Vernieuw eerst.")
     validate_entry(original,p)
     flow,last = prepare_flow(p,original,send)
-    check(plan(inventory(),bid,p["entity"],p["operation"])==p and read(bid)==original,
+    check(current_plan(inventory(),p)==p and read(bid)==original,
           "De selectie is gewijzigd sinds de controle. Vernieuw eerst.")
     tag=save(p)
     pending=DATA/"pending.json"
@@ -215,8 +287,9 @@ def execute(p, original, inventory, read=entry, send=post, save=checkpoint):
                 break
             time.sleep(1)
         verify(p,original,row,inventory)
+        complete(p,tag)
         pending.unlink()
-        return {"message":"Selectie in Home Assistant gecontroleerd. Controleer de wijziging in Apple Woning.","checkpoint":tag}
+        return {"message":"Selectie opgeslagen en gecontroleerd.","checkpoint":tag}
     except Exception:
         raise Stop("Uitkomst onzeker. Verdere wijzigingen zijn geblokkeerd. Controleer HomeKit Bridge en herstelpunt "+tag+".") from None
 
@@ -239,6 +312,7 @@ def recheck(inventory):
     live=inventory()
     check(live["states_complete"] and not live["warnings"] and selected(live,p["bridge"])==target_ids(p),
           "Selectie nog niet bevestigd. Controleer de bridge handmatig.")
+    complete(p,info["checkpoint"])
     pending.unlink()
     return {"message":"De verwachte selectie is bevestigd."}
 
@@ -254,6 +328,8 @@ def action(route, body, user, inventory):
         if route=="/api/preview":
             if set(body)=={"bridge","restore","existing"}:
                 p=restore_plan(inventory(),body["bridge"],body["restore"])
+            elif set(body)=={"bridge","changes","existing"}:
+                p=batch_plan(inventory(),body["bridge"],body["changes"])
             else:
                 check(set(body)=={"bridge","entity","existing","operation"} and isinstance(body["entity"],str))
                 p=plan(inventory(),body["bridge"],body["entity"],body["operation"])
@@ -263,12 +339,18 @@ def action(route, body, user, inventory):
             token=secrets.token_urlsafe(32)
             check(len(PLANS)<32)
             PLANS[token]=(now+120,user,p,row)
-            return {"token":token,"operation":p["operation"],"count":len(p["old"]),"label":p["label"],"entity":p["entity"],"bridge":p["name"]}
-        check(route=="/api/apply" and set(body) in ({"token","backup"},{"token","backup","confirm_remove"}) and body["backup"] is True)
+            return {"token":token,"operation":p["operation"],"count":len(p["old"]),"label":p["label"],"entity":p["entity"],"bridge":p["name"],"changes":change_list(p),"target_count":len(target_ids(p))}
+        check(route=="/api/apply" and ((
+            set(body)=={"token","confirmed","confirm_remove"} and body["confirmed"] is True
+        ) or (set(body) in ({"token","backup"},{"token","backup","confirm_remove"}) and body["backup"] is True)))
+        check(isinstance(body["token"],str))
         item=PLANS.pop(body["token"],None)
         check(item and item[1]==user,"Controle verlopen. Bekijk de wijziging opnieuw.")
-        if item[2]["operation"]=="remove":
-            check(body.get("confirm_remove")==item[2]["entity"],"Verwijderen is niet bevestigd.")
+        removals=sorted(c["entity"] for c in change_list(item[2]) if c["operation"]=="remove")
+        if "confirmed" in body:
+            check(body["confirm_remove"]==removals,"Verwijderen is niet bevestigd.")
+        elif removals:
+            check(len(removals)==1 and body.get("confirm_remove")==removals[0],"Verwijderen is niet bevestigd.")
         return execute(item[2],item[3],inventory)
 
 def latest():

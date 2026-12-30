@@ -1,6 +1,6 @@
-# HomeKit Manager · 0.2.1
+# HomeKit Manager · 0.3.0
 
-Bèta voor het bekijken van HomeKit-selecties en het toevoegen of verwijderen van één entiteit per keer aan een bestaande, via de interface ingestelde bridge.
+Bèta voor het bekijken van HomeKit-selecties en het in één keer toevoegen of verwijderen van meerdere entiteiten op een bestaande, via de interface ingestelde bridge.
 
 ## Installatie (Home Assistant OS / Supervisor)
 1. Ga in Home Assistant naar **Instellingen → Apps → App-store**.
@@ -16,10 +16,12 @@ Vereisten: Home Assistant OS of een andere installatie met Supervisor, op amd64 
 ## Gebruik
 - Kies een bestaande bridge. Camera's, televisies en sloten kunnen als aparte accessoires verschijnen.
 - Zoek op naam of entity_id, selecteer ruimtes, en filter op type, gedeeld, niet gedeeld of dubbele bridge-selectie.
-- Maak een volledige Home Assistant-back-up. Kies een entiteit onder **Gedeeld** om delen te stoppen of onder **Niet gedeeld** om die toe te voegen. Kies **Controleren** en controleer de naam, het ID en de aantallen. De controle blijft twee minuten geldig.
-- Bij verwijderen is een extra bevestiging vereist. De entiteit blijft in Home Assistant. Apple Woning kan de kamer, scènes en automatiseringen voor dit accessoire vergeten. Controleer Apple Woning na het herladen van de bridge. Wijzig de bridge ondertussen niet elders.
-- Onder **Herstelpunten** onderaan staan eerdere selecties van deze bridge, inclusief punten uit 0.2.0. **Herstel bekijken** toont het verschil. Alleen één verschil per stap is toegestaan. Werk bij meerdere wijzigingen terug via de tussenliggende herstelpunten. De vorige selectie wordt opnieuw bewaard vóór het toepassen. Apple-instellingen worden niet hersteld.
-- YAML en losse accessoires blijven alleen-lezen. Onverwachte filtercombinaties, een lege selectie en het verwijderen van de laatste expliciete keuze zijn geblokkeerd. Het meest recente herstelpunt van de app is ook te downloaden. Bewaar dit privé.
+- Maak een volledige Home Assistant-back-up. Kies een of meer entiteiten onder **Gedeeld** om delen te stoppen of onder **Niet gedeeld** om ze toe te voegen. Kies **Controleren**, bekijk de volledige lijst en pas de wijzigingen toe. De controle blijft twee minuten geldig.
+- Bij verwijderen kan Apple Woning de kamer, scènes en automatiseringen voor het accessoire vergeten. Controleer Apple Woning na het herladen van de bridge. Wijzig de bridge ondertussen niet elders.
+- Onder **Herstelpunten** staan eerdere selecties. **Herstel bekijken** toont het verschil; een batch kan als geheel worden teruggezet als de selectie en filterregels sindsdien niet verder veranderd zijn. Herstelpunten uit eerdere releases blijven bruikbaar. De vorige selectie wordt opnieuw bewaard vóór toepassen. Apple-instellingen worden niet hersteld.
+- Onder **Kamerindeling** staan nieuw toegevoegde, geverifieerde entiteiten met de Home Assistant-ruimte als suggestie. De Apple-kamer wordt in Apple Woning zelf ingesteld; de app heeft geen toegang tot de Apple-kamerindeling. Vink een apparaat af nadat je het in Apple Woning hebt verplaatst. De afvinkstatus blijft lokaal in de browser; op een ander apparaat kan die anders zijn. Het overzicht van alle gedeelde apparaten gebruikt de Home Assistant-ruimtes.
+- Onder **Bridgebeheer** staan de huidige instellingen, filteroverzichten en een snelkoppeling naar de originele HomeKit-integratie. Nieuwe bridges en geavanceerde wijzigingen lopen bewust via de native Home Assistant-interface; de manager maakt geen tweede bridge automatisch aan.
+- YAML en losse accessoires blijven alleen-lezen. Onverwachte filtercombinaties, een lege selectie, wijzigingen die alleen gezamenlijk binnen de capaciteitslimiet passen en het verwijderen van de laatste expliciete keuze zijn geblokkeerd. Het meest recente herstelpunt van de app is ook te downloaden. Bewaar dit privé.
 - Bij een onzekere uitkomst blokkeert de app verder schrijven. **Opnieuw controleren** leest alleen de gegevens en heft de blokkade op als het verwachte resultaat alsnog is bevestigd. Bij blijvende afwijking controleer je de oorspronkelijke bridge handmatig. Verwijder of reset de bridge niet.
 
 ## Techniek en veiligheid

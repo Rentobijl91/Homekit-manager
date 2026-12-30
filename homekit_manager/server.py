@@ -12,7 +12,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 FILTER_KEYS = ("include_domains", "include_entity_globs", "include_entities",
                "exclude_domains", "exclude_entity_globs", "exclude_entities")
 DOMAINS = set("alarm_control_panel automation binary_sensor button camera climate cover device_tracker fan humidifier input_boolean input_button input_select lawn_mower light lock media_player person remote scene script select sensor switch vacuum valve water_heater".split())
@@ -295,6 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                 data["history"]=[] if self.demo else additions.history()
                 data["checkpoint"]=not self.demo and bool(additions.latest())
                 data["pending"]=not self.demo and (additions.DATA/"pending.json").exists()
+                data["room_suggestions"]=[] if self.demo else additions.room_suggestions(data)
                 self.json_reply(data)
             except InventoryError as exc:
                 print(f"HomeKit Manager: {exc.code} - {exc.message}", flush=True)

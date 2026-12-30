@@ -1,8 +1,8 @@
 name: HomeKit Manager
-version: "0.2.1"
+version: "0.3.0"
 slug: homekit_manager
 url: https://github.com/Rentobijl91/Homekit-manager
-description: "HomeKit Bridge bekijken en één selectie per keer wijzigen (bèta)"
+description: "HomeKit Bridges en kamerindeling beheren (bèta)"
 arch:
   - amd64
   - aarch64

@@ -1,3 +1,10 @@
+# 0.3.0 (bèta)
+- Meerdere entiteiten selecteren, samen controleren, toepassen en onder voorwaarden herstellen.
+- Tabbladen Apparaten, Kamerindeling en Bridgebeheer.
+- Kamerchecklist op basis van geverifieerde toevoegingen en de Home Assistant-ruimte; geen automatische Apple-kamertoewijzing.
+- Bridge-instellingen raadplegen en snel naar de native Home Assistant-interface voor een nieuwe bridge of geavanceerde instellingen.
+- Minder visuele waarschuwingen en geen extra back-upcheckbox; echte fouten, controleblokkades en een korte verwijderconsequentie blijven.
+
 # 0.2.1 (bèta)
 - Eén entiteit uit HomeKit verwijderen na extra bevestiging.
 - Herstelpunten per bridge bekijken en een eerdere selectie terugzetten met één verschil per stap.
