@@ -1,8 +1,11 @@
 import sys
 import unittest
+import tempfile
+import json
+from urllib.error import URLError
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from server import filter_config, matches_filter, snapshot, demo_data
+from server import filter_config, matches_filter, snapshot, demo_data, load_live, InventoryError
 
 class FilterTests(unittest.TestCase):
     def f(self, eid, hidden=False, **filters):
@@ -43,4 +46,37 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(d["entities"][0]["bridges"],[])
         self.assertFalse(d["entities"][1]["has_state"])
         self.assertEqual(d["entities"][1]["bridges"],["b"])
+class LiveInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.root=Path(self.temp.name)
+        (self.root/".storage").mkdir()
+        self.write("core.config_entries","entries",[{"domain":"homekit","entry_id":"bridge","data":{"name":"Test","filter":{"include_entities":["light.a"]}}}])
+        self.write("core.entity_registry","entities",[{"entity_id":"light.a","name":"Lamp","platform":"hue","area_id":"a"}])
+    def tearDown(self):
+        self.temp.cleanup()
+    def write(self, file, key, value):
+        (self.root/".storage"/file).write_text(json.dumps({"data":{key:value}}))
+    def test_optional_registries_missing(self):
+        result=load_live(self.root,lambda:[{"entity_id":"light.a","state":"on","attributes":{"friendly_name":"Lamp"}}])
+        self.assertEqual(len(result["bridges"]),1)
+        self.assertEqual(result["entities"][0]["bridges"],["bridge"])
+        self.assertEqual(len(result["warnings"]),2)
+        self.assertTrue(result["states_complete"])
+    def test_state_api_failure_falls_back_to_registry(self):
+        def fail():raise URLError("internal test message")
+        result=load_live(self.root,fail)
+        self.assertFalse(result["states_complete"])
+        self.assertEqual(result["entities"][0]["name"],"Lamp")
+        self.assertEqual(result["entities"][0]["bridges"],["bridge"])
+        self.assertIn("HA-STATES-VERBINDING",str(result["warnings"]))
+        self.assertNotIn("internal test message",str(result))
+    def test_missing_config_is_diagnostic(self):
+        (self.root/".storage"/"core.config_entries").unlink()
+        with self.assertRaises(InventoryError) as err:
+            load_live(self.root,lambda:[])
+        self.assertEqual(err.exception.code,"HK-CONFIG-BESTAND-ONTBREEKT")
+    def test_nonstring_names_and_device_classes(self):
+        result=load_live(self.root,lambda:[{"entity_id":"light.a","state":"on","attributes":{"friendly_name":123}},{"entity_id":"sensor.test","state":"on","attributes":{"device_class":["unexpected"]}}])
+        self.assertEqual(result["entities"][0]["name"],"123")
 if __name__=="__main__":unittest.main()

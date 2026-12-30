@@ -91,3 +91,13 @@ dialog::backdrop{background:#0007}
 .diff-row{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
 .diff-add{color:var(--accent);font-weight:700}.diff-remove{color:var(--bad);font-weight:700}
 @media(max-width:680px){.shell{padding:18px 13px 110px}.metrics{grid-template-columns:1fr 1fr;gap:8px}.capacity{grid-column:span 2}.metric{padding:12px}.bridges{grid-template-columns:1fr;gap:8px}.bridge{padding:12px}.bridge.selected{padding:11px}.notice{margin-bottom:18px}.segments button{padding:7px 9px}.entity{padding:10px 13px}.entity-id{font-size:10px}.brand-mark{height:44px;width:44px;font-size:32px}.changes{padding:12px 10px;gap:7px}}
+
+.loading-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:20px}
+.loading-card{border:1px solid var(--line);border-radius:15px;background:var(--surface);padding:19px;min-height:77px;box-shadow:var(--shadow)}
+.loading-card span,.loading-card i{display:block;background:var(--line);height:12px;border-radius:6px;max-width:70%;margin-bottom:10px;animation:pulse 1.4s ease-in-out infinite}
+.loading-card span{width:45%;height:17px}
+.loading-card i{width:60%;margin-bottom:0}
+.loading-list i{height:28px;width:100%;max-width:100%;margin-top:12px}
+#loadError button{margin:17px 0 5px}
+@keyframes pulse{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.loading-card span,.loading-card i{animation:none}}

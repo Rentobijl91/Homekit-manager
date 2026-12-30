@@ -1,5 +1,5 @@
 name: HomeKit Manager
-version: "0.1.0"
+version: "0.1.1"
 slug: homekit_manager
 url: https://github.com/Rentobijl91/Homekit-manager
 description: Browse HomeKit Bridge entities by room and prepare safe changes
@@ -18,3 +18,4 @@ homeassistant_api: true
 map:
   - type: homeassistant_config
     read_only: true
+    path: /homeassistant

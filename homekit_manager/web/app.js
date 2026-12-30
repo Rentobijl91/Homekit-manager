@@ -12,20 +12,43 @@ function duplicate(e){return e.bridges.some(id=>id!==selectedBridge);}
 async function load(){
   if(changes().length&&!confirm("Conceptwijzigingen wissen en opnieuw uitlezen?"))return;
   $("refresh").disabled=true;
+  $("loading").hidden=false;
+  $("loadError").hidden=true;
+  $("inventoryWarning").hidden=true;
+  $("dashboard").hidden=true;
+  $("changes").hidden=true;
   status("Home Assistant uitlezen…");
+  let stage="APP-VERBINDING", timer;
   try{
-    const res=await fetch("./api/inventory",{cache:"no-store"});
-    const d=await res.json();
-    if(!res.ok)throw Error(d.error||"Verbinding mislukt.");
+    const controller=new AbortController();
+    timer=setTimeout(()=>controller.abort(),18000);
+    const res=await fetch("./api/inventory",{cache:"no-store",signal:controller.signal});
+    stage="APP-ANTWOORD-"+res.status;
+    let d;
+    try{d=await res.json();}catch{throw Error("Geen geldig JSON-antwoord van de app.");}
+    if(!res.ok){
+      stage=typeof d.code==="string"?d.code:stage;
+      throw Error(typeof d.error==="string"?d.error:"Verbinding mislukt.");
+    }
+    if(!Array.isArray(d.bridges)||!Array.isArray(d.entities)){stage="APP-DATA";throw Error("Onverwacht gegevensformaat.");}
+    stage="APP-WEERGAVE";
+    // Use safe text values for entities whose integrations supply an unusual friendly name.
+    d.entities=d.entities.filter(e=>e&&typeof e.id==="string").map(e=>({...e,name:String(e.name||e.id),area:String(e.area||"Zonder ruimte"),domain:String(e.domain||"onbekend"),integration:String(e.integration||"onbekend"),bridges:Array.isArray(e.bridges)?e.bridges:[]}));
     inventory=d; drafts.clear(); baseline.clear(); allowed.clear();
     status(d.demo?"Demomodus · Fictieve voorbeeldgegevens. Niets is gekoppeld.":"Home Assistant uitgelezen · Deze app kan niets wijzigen.");
-    $("dashboard").hidden=false;
+    $("inventoryWarning").hidden=!d.warnings?.length;
+    $("inventoryWarning").textContent=Array.isArray(d.warnings)?d.warnings.join(" "):"";
     $("bridgecount").textContent=d.bridges.length+" gevonden";
     $("empty").hidden=d.bridges.length>0;
     if(d.bridges.length) choose(d.bridges.some(b=>b.id===selectedBridge)?selectedBridge:d.bridges[0].id,true);
-    else {$("workspace").hidden=true;$("changes").hidden=true;$("bridges").replaceChildren();}
-  }catch{status("Uitlezen mislukt. Controleer of Home Assistant actief is en probeer opnieuw.",true);$("dashboard").hidden=true;}
-  finally{$("refresh").disabled=false;}
+    else {$("workspace").hidden=true;$("bridges").replaceChildren();}
+    $("dashboard").hidden=false;
+  }catch(error){
+    status("Uitlezen mislukt ("+stage+").",true);
+    const detail=stage==="APP-WEERGAVE"?"De inventaris is ontvangen, maar de app kon deze niet weergeven.":error.name==="AbortError"?"De app antwoordt niet op tijd.":stage==="APP-VERBINDING"?"De verbinding via Home Assistant Ingress is mislukt.":String(error.message||"Onbekende fout.");
+    $("errorDetail").textContent=detail;
+    $("loadError").hidden=false;
+  }finally{clearTimeout(timer);$("loading").hidden=true;$("refresh").disabled=false;}
 }
 function choose(id,force=false){
   if(!force&&id===selectedBridge)return;
@@ -37,7 +60,7 @@ function choose(id,force=false){
   $("workspace").hidden=false;
   for(const e of inventory.entities){
     if(e.bridges.includes(id))baseline.add(e.id);
-    if(b.mode==="bridge"&&!b.disabled&&(baseline.has(e.id)||(e.candidate&&e.has_state&&!e.dedicated)))allowed.add(e.id);
+    if(inventory.states_complete!==false&&b.mode==="bridge"&&!b.disabled&&(baseline.has(e.id)||(e.candidate&&e.has_state&&!e.dedicated)))allowed.add(e.id);
   }
   $("bridgeTitle").textContent=b.name;
   $("bridgeMeta").textContent=(b.mode==="accessory"?"Los accessoire":"HomeKit Bridge")+(b.port?" · Poort "+b.port:"")+" · "+(b.source==="yaml"?"YAML":"Via Home Assistant ingesteld")+(b.disabled?" · Uitgeschakeld":"");
@@ -121,6 +144,7 @@ function render(){
   }
 }
 $("refresh").addEventListener("click",load);
+$("retry").addEventListener("click",load);
 $("query").addEventListener("input",render);
 $("domain").addEventListener("change",render);
 $("technical").addEventListener("change",render);

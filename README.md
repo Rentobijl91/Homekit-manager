@@ -1,4 +1,4 @@
-# HomeKit Manager · 0.1.0
+# HomeKit Manager · 0.1.1
 
 Een zelfstandige, lokale Home Assistant-app (voorheen add-on) die de bestaande **HomeKit Bridge**-integratie intact laat. Versie 0.1 is een veilige proefversie: inventarisatie en een wijzigingsconcept, niet automatisch configureren.
 

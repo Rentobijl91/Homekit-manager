@@ -3,12 +3,15 @@ import argparse
 import fnmatch
 import json
 import os
+import time
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+VERSION = "0.1.1"
 FILTER_KEYS = ("include_domains", "include_entity_globs", "include_entities",
                "exclude_domains", "exclude_entity_globs", "exclude_entities")
 DOMAINS = set("alarm_control_panel automation binary_sensor button camera climate cover device_tracker fan humidifier input_boolean input_button input_select lawn_mower light lock media_player person remote scene script select sensor switch vacuum valve water_heater".split())
@@ -19,6 +22,15 @@ def strings(value):
 
 def mapping(value):
     return value if isinstance(value, dict) else {}
+
+def records(value):
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+def name_text(*values):
+    return next((str(v) for v in values if isinstance(v, (str, int, float)) and str(v).strip()), "Onbekend")
+
+def safe_key(value):
+    return value if isinstance(value, str) else None
 
 def filter_config(raw):
     raw = mapping(raw)
@@ -51,20 +63,20 @@ def compatibility(eid, attrs):
     if domain not in DOMAINS:
         return False
     if domain == "sensor":
-        return cls in SENSOR_CLASSES or any(k in eid for k in ("co2", "pm10", "pm25", "gas")) or attrs.get("unit_of_measurement") in ("lx", "lm")
+        return (isinstance(cls, str) and cls in SENSOR_CLASSES) or any(k in eid for k in ("co2", "pm10", "pm25", "gas")) or attrs.get("unit_of_measurement") in ("lx", "lm")
     return True
 
 def accessory_only(eid, attrs):
     domain = eid.split(".", 1)[0]
     return domain in ("camera", "lock") or (domain == "media_player" and attrs.get("device_class") in ("tv", "receiver")) or (domain == "remote" and bool(attrs.get("activity_list")))
 
-def snapshot(entries, states, entities, devices, areas):
-    area_map = {a["id"]: a.get("name", "Onbekende ruimte") for a in areas if "id" in a}
-    device_map = {d["id"]: d for d in devices if "id" in d}
-    registry = {e["entity_id"]: e for e in entities if "entity_id" in e}
+def snapshot(entries, states, entities, devices, areas, states_complete=True, warnings=None):
+    area_map = {a["id"]: name_text(a.get("name"), "Onbekende ruimte") for a in records(areas) if isinstance(a.get("id"), str)}
+    device_map = {d["id"]: d for d in records(devices) if isinstance(d.get("id"), str)}
+    registry = {e["entity_id"]: e for e in records(entities) if isinstance(e.get("entity_id"), str)}
     bridges = []
     explicit = set()
-    for entry in entries:
+    for entry in records(entries):
         if entry.get("domain") != "homekit" or entry.get("source") == "ignore":
             continue
         data = mapping(entry.get("data"))
@@ -74,8 +86,8 @@ def snapshot(entries, states, entities, devices, areas):
         explicit.update(conf["include_entities"])
         mode = opts.get("mode", data.get("mode", "bridge"))
         bridges.append({
-            "id": entry.get("entry_id", ""),
-            "name": data.get("name") or entry.get("title") or "HomeKit",
+            "id": name_text(entry.get("entry_id"), "homekit"),
+            "name": name_text(data.get("name"), entry.get("title"), "HomeKit"),
             "mode": mode,
             "source": "yaml" if entry.get("source") == "import" else "ui",
             "port": data.get("port"),
@@ -84,13 +96,16 @@ def snapshot(entries, states, entities, devices, areas):
             "exclude_accessory_mode": bool(data.get("exclude_accessory_mode", False)),
             "device_triggers": len(strings(opts.get("devices", data.get("devices", [])))),
         })
-    state_map = {s["entity_id"]: s for s in states if isinstance(s.get("entity_id"), str)}
+    state_map = {s["entity_id"]: s for s in records(states) if isinstance(s.get("entity_id"), str)}
     result = []
-    for eid in sorted(set(state_map) | explicit):
+    registry_only = {eid for eid, rec in registry.items() if not rec.get("disabled_by")} if not states_complete else set()
+    for eid in sorted(set(state_map) | explicit | registry_only):
         state = state_map.get(eid, {})
         attrs = mapping(state.get("attributes"))
         reg = registry.get(eid, {})
-        dev = device_map.get(reg.get("device_id"), {})
+        dev = device_map.get(safe_key(reg.get("device_id")), {})
+        if not state:
+            attrs = {"device_class": reg.get("device_class") or reg.get("original_device_class")}
         hidden = bool(reg.get("hidden_by") or reg.get("entity_category"))
         candidate = compatibility(eid, attrs)
         if not candidate and eid not in explicit:
@@ -105,34 +120,105 @@ def snapshot(entries, states, entities, devices, areas):
                     continue
                 active.append(b["id"])
         result.append({
-            "id": eid, "name": attrs.get("friendly_name") or reg.get("name") or reg.get("original_name") or eid,
-            "domain": eid.split(".", 1)[0], "area": area_map.get(reg.get("area_id") or dev.get("area_id"), "Zonder ruimte"),
-            "integration": reg.get("platform") or "onbekend",
+            "id": eid, "name": name_text(attrs.get("friendly_name"), reg.get("name"), reg.get("original_name"), eid),
+            "domain": eid.split(".", 1)[0], "area": area_map.get(safe_key(reg.get("area_id")) or safe_key(dev.get("area_id")), "Zonder ruimte"),
+            "integration": name_text(reg.get("platform"), "onbekend"),
             "hidden": hidden, "candidate": candidate, "dedicated": dedicated,
             "available": bool(state) and state.get("state") not in ("unavailable", "unknown"),
             "has_state": bool(state), "bridges": active,
         })
-    return {"version": "0.1.0", "demo": False, "bridges": bridges, "entities": result}
+    return {"version": VERSION, "demo": False, "bridges": bridges, "entities": result, "states_complete": states_complete, "warnings": warnings or []}
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
-def load_live():
-    def read_storage(name, key):
-        p = Path("/homeassistant/.storage") / name
-        with p.open(encoding="utf-8") as f:
-            return json.load(f)["data"][key]
+class InventoryError(Exception):
+    """Public-safe error: fixed stage and error code, no registry data or token."""
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+def read_storage(root, name, key):
+    # Atomic HA storage writes are normally safe; retry briefly if a file is being replaced.
+    p = root / ".storage" / name
+    for attempt in range(2):
+        try:
+            with p.open(encoding="utf-8") as f:
+                data = json.load(f)
+            result = data["data"][key]
+            if not isinstance(result, list):
+                raise ValueError("unexpected registry schema")
+            return result
+        except (FileNotFoundError, json.JSONDecodeError):
+            if attempt:
+                raise
+            time.sleep(.15)
+
+def error_code(exc):
+    if isinstance(exc, HTTPError):
+        return "HTTP-" + str(exc.code)
+    if isinstance(exc, FileNotFoundError):
+        return "BESTAND-ONTBREEKT"
+    if isinstance(exc, PermissionError):
+        return "GEEN-TOEGANG"
+    if isinstance(exc, (TimeoutError, URLError)):
+        return "VERBINDING"
+    if isinstance(exc, (ValueError, KeyError, TypeError)):
+        return "FORMAAT"
+    return "ONBEKEND"
+
+def load_states():
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
-        raise RuntimeError("Geen Supervisor-verbinding beschikbaar.")
-    req = Request("http://supervisor/core/api/states", headers={"Authorization": f"Bearer {token}"})
-    with build_opener(NoRedirect()).open(req, timeout=12) as res:
+        raise InventoryError("HA-TOKEN", "Geen Supervisor-token beschikbaar.")
+    req = Request("http://supervisor/core/api/states", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"})
+    with build_opener(NoRedirect()).open(req, timeout=8) as res:
         states = json.load(res)
-    return snapshot(read_storage("core.config_entries", "entries"), states,
-                    read_storage("core.entity_registry", "entities"),
-                    read_storage("core.device_registry", "devices"),
-                    read_storage("core.area_registry", "areas"))
+    if not isinstance(states, list):
+        raise ValueError("unexpected states schema")
+    return states
+
+def load_live(root=None, states_loader=load_states):
+    # The supported mount defaults to /homeassistant. A legacy /config mount
+    # is accepted only if it actually contains the Core config entry registry.
+    if root is None:
+        candidates = [Path("/homeassistant"), Path("/config")]
+        root = next((p for p in candidates if (p / ".storage" / "core.config_entries").is_file()), candidates[0])
+    try:
+        entries = read_storage(root, "core.config_entries", "entries")
+    except Exception as exc:
+        code = "HK-CONFIG-" + error_code(exc)
+        raise InventoryError(code, "HomeKit-configuratie kon niet worden gelezen.") from None
+    warnings = []
+    def optional_registry(name, key, label):
+        try:
+            return read_storage(root, name, key)
+        except Exception as exc:
+            code = "HK-" + key.upper() + "-" + error_code(exc)
+            warnings.append(f"{label} niet beschikbaar ({code}).")
+            return []
+    entities = optional_registry("core.entity_registry", "entities", "Entiteitsregister")
+    devices = optional_registry("core.device_registry", "devices", "Apparaatregister")
+    areas = optional_registry("core.area_registry", "areas", "Ruimteregister")
+    states_complete = True
+    try:
+        states = states_loader()
+    except Exception as exc:
+        code = exc.code if isinstance(exc, InventoryError) else "HA-STATES-" + error_code(exc)
+        warnings.append(f"Actuele entiteiten niet beschikbaar ({code}); selectie geschat uit opgeslagen registers. Conceptwijzigingen zijn tijdelijk uitgeschakeld.")
+        states, states_complete = [], False
+    if not states_complete and not entities:
+        raise InventoryError("HK-INVENTARIS", "Zowel actuele entiteiten als het entiteitsregister zijn niet beschikbaar. " + " ".join(warnings))
+    try:
+        result = snapshot(entries, states, entities, devices, areas, states_complete, warnings)
+    except Exception as exc:
+        raise InventoryError("HK-VERWERKING-" + error_code(exc), "HomeKit-inventaris kon niet worden verwerkt.") from None
+    for warning in warnings:
+        print("HomeKit Manager:", warning, flush=True)
+    print(f"HomeKit Manager: {len(result['bridges'])} bridges, {len(result['entities'])} entiteiten geladen.", flush=True)
+    return result
 
 def demo_data():
     rows = [
@@ -188,9 +274,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/inventory":
             try:
                 self.json_reply(demo_data() if self.demo else load_live())
-            except Exception:
-                # Exceptions may contain internal configuration detail: never disclose it.
-                self.json_reply({"error":"Uitlezen mislukt. Controleer of Home Assistant actief is en de app toegang heeft tot de configuratiemap. Probeer opnieuw."}, 503)
+            except InventoryError as exc:
+                print(f"HomeKit Manager: {exc.code} - {exc.message}", flush=True)
+                self.json_reply({"error": exc.message, "code": exc.code}, 503)
+            except Exception as exc:
+                code = "HK-ALGEMEEN-" + error_code(exc)
+                print("HomeKit Manager: " + code, flush=True)
+                self.json_reply({"error": "Onverwachte fout bij het uitlezen.", "code": code}, 503)
             return
         if path == "/health":
             self.json_reply({"status":"ok"})
@@ -215,5 +305,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     Handler.demo = args.demo
     bind = "127.0.0.1" if args.demo else "0.0.0.0"
-    print(f"HomeKit Manager v0.1.0: {'demo' if args.demo else 'read-only ingress'} listening on {args.port}", flush=True)
+    print(f"HomeKit Manager v{VERSION}: {'demo' if args.demo else 'read-only ingress'} listening on {args.port}", flush=True)
     ThreadingHTTPServer((bind, args.port), Handler).serve_forever()
