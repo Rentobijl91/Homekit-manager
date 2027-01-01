@@ -39,12 +39,17 @@ def plan(inv, bid, eid, operation="add"):
     e = items[0]
     check(operation in ("add","remove"))
     old = selected(inv,bid)
-    check(not e["dedicated"] and e["candidate"] and e["has_state"] and not e["hidden"])
+    check(not e["dedicated"])
     if operation=="add":
+        check(e["candidate"] and e["has_state"] and not e["hidden"])
         check(e["available"] is True and not e["bridges"],"Kies een beschikbaar en nog nergens gedeeld apparaat.")
         check(len(old)+b["device_triggers"]+1<=150,"De geschatte capaciteit is bereikt.")
     else:
         check(eid in old and len(old)>1,"De laatste entiteit van een bridge kan niet worden verwijderd.")
+        # An explicitly shared ID may remain in the config after its entity
+        # is disabled or deleted. Removing it doesn't require a live state.
+        check(eid in b["filter"]["include_entities"] or
+              (e["candidate"] and e["has_state"] and not e["hidden"]))
     f = copy.deepcopy(b["filter"])
     check(not any(f[k] for k in ("exclude_domains","include_entity_globs","exclude_entity_globs")),
           "Deze filterregels kunnen niet veilig worden aangepast.")
@@ -218,15 +223,24 @@ def prepare_flow(p, row, send):
     check(set(init)=={"mode","domains","include_exclude_mode"})
     old = p["before"]
     domains = set(old["include_domains"]) | set(map(domain,old["include_entities"]))
+    # HA omits missing entities (and sometimes their domains) from the
+    # options form. Only tolerate omissions explicitly requested for removal.
+    removed = set(old["include_entities"]) - set(p["after"]["include_entities"])
+    required_domains = set(old["include_domains"]) | set(map(domain,set(old["include_entities"])-removed))
     check(init["mode"]["default"]=="bridge" and init["include_exclude_mode"]["default"]==p["mode"]
-          and set(init["domains"]["default"])==domains, "Actuele bridge-instellingen wijken af. Vernieuw eerst.")
+          and required_domains <= set(init["domains"]["default"]) <= domains,
+          "Actuele bridge-instellingen wijken af. Vernieuw eerst.")
     domains=set(p["after"]["include_domains"]) | set(map(domain,p["after"]["include_entities"]))
     check(domains)
     response = send(flow,dict(mode="bridge",domains=sorted(domains),include_exclude_mode=p["mode"]))
     schema = fields(response,p["mode"])
     key = p["mode"]+"_entities"
-    check(set(schema)=={"entities"} and sorted(schema["entities"]["default"])==sorted(e for e in old[key] if domain(e) in domains),
-          "Home Assistant zou bestaande entiteiten overslaan. Wijziging gestopt.")
+    check(set(schema)=={"entities"})
+    expected_defaults = {e for e in old[key] if domain(e) in domains}
+    defaults = schema["entities"]["default"]
+    check(isinstance(defaults,list) and len(defaults)==len(set(defaults)) and
+          expected_defaults-removed <= set(defaults) <= expected_defaults,
+          "Home Assistant zou andere bestaande entiteiten overslaan. Wijziging gestopt.")
     target = p["after"][key]
     if p["mode"]=="include":
         check(domains-set(map(domain,target))==set(old["include_domains"]))

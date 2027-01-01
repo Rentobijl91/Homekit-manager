@@ -234,3 +234,73 @@ class AdditionTests(unittest.TestCase):
         self.assertEqual(a.room_suggestions(self.inv()),[])
         a.complete(p,tag)
         self.assertEqual(len(a.room_suggestions(self.inv())),2)
+
+    def test_remove_explicit_missing_entity(self):
+        # Seasonal accessory disabled/deleted in HA but left in the bridge.
+        self.row["options"]["filter"]["include_entities"].append("light.kerstboom")
+        inv=self.inv()
+        e=next(e for e in inv["entities"] if e["id"]=="light.kerstboom")
+        self.assertFalse(e["has_state"])
+        self.assertEqual(e["bridges"],["b"])
+        p=a.plan(inv,"b","light.kerstboom","remove")
+        result=a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertEqual(self.target,["light.old"])
+        self.assertTrue((a.DATA/(result["checkpoint"]+".verified")).exists())
+        self.assertNotIn("light.kerstboom",a.selected(self.inv(),"b"))
+
+    def test_remove_missing_entity_last_of_domain(self):
+        self.row["options"]["filter"]["include_entities"].append("switch.kerstboom")
+        p=a.plan(self.inv(),"b","switch.kerstboom","remove")
+        # Newer HA versions omit both the ID and its now-empty domain.
+        # The mocked form contains only light.old and the light domain.
+        a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertEqual(self.calls[1]["domains"],["light"])
+        self.assertEqual(self.target,["light.old"])
+
+    def test_remove_hidden_explicit_entity(self):
+        self.row["options"]["filter"]["include_entities"].append("light.new")
+        inv=snapshot([self.row],self.states,[{"entity_id":"light.new","hidden_by":"user"}],[],[])
+        p=a.plan(inv,"b","light.new","remove")
+        self.assertEqual(a.target_ids(p),["light.old"])
+
+    def test_remove_missing_batch_does_not_remove_other_missing_entity(self):
+        self.row["options"]["filter"]["include_entities"].extend(["light.kerstboom","light.other_missing"])
+        p=a.plan(self.inv(),"b","light.kerstboom","remove")
+        # HA drops both missing IDs in defaults, but only one was approved.
+        with self.assertRaises(a.Stop):
+            a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertIsNone(a.latest())
+        self.assertEqual(self.row["options"]["filter"]["include_entities"],
+                         ["light.old","light.kerstboom","light.other_missing"])
+        self.assertEqual(len(self.calls),2)
+        p=self.batch(("kerstboom","remove"),("other_missing","remove"))
+        a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertEqual(self.target,["light.old"])
+
+    def test_missing_retained_domain_still_protected(self):
+        self.row["options"]["filter"]["include_entities"].extend(["switch.missing","light.new"])
+        p=a.plan(self.inv(),"b","light.new","remove")
+        with self.assertRaises(a.Stop):
+            a.execute(p,copy.deepcopy(self.row),self.inv,lambda _:self.row,self.send)
+        self.assertIsNone(a.latest())
+        self.assertEqual(len(self.calls),1)
+
+    def test_cannot_remove_last_missing_explicit_entity(self):
+        self.row["options"]["filter"]["include_entities"]=["light.missing"]
+        with self.assertRaises(a.Stop):
+            a.plan(self.inv(),"b","light.missing","remove")
+
+    def test_unavailable_can_remove_but_cannot_add(self):
+        self.states[1]["state"]="unavailable"
+        with self.assertRaises(a.Stop):
+            a.plan(self.inv(),"b","light.new","add")
+        self.row["options"]["filter"]["include_entities"].append("light.new")
+        self.assertEqual(a.target_ids(a.plan(self.inv(),"b","light.new","remove")),["light.old"])
+
+    def test_missing_group_selection_not_editable(self):
+        self.row["options"]["filter"]={"include_domains":["light"]}
+        inv=self.inv()
+        e=next(e for e in inv["entities"] if e["id"]=="light.new")
+        e["has_state"]=False
+        with self.assertRaises(a.Stop):
+            a.plan(inv,"b","light.new","remove")

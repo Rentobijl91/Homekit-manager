@@ -66,7 +66,11 @@ function choose(id,force=false){
   document.querySelector(".readonly").textContent=writable?"Selectie beheren":"Alleen-lezen";
   for(const e of inventory.entities){
     if(e.bridges.includes(id))baseline.add(e.id);
-    if(writable&&e.has_state&&e.candidate&&!e.dedicated&&!e.hidden&&(baseline.has(e.id)||(!e.bridges.length&&e.available===true)))allowed.add(e.id);
+    const normal=e.has_state&&e.candidate&&!e.hidden;
+    const explicitlyShared=b.filter.include_entities.includes(e.id);
+    // Removing a saved selection is allowed even after the entity disappears.
+    if(writable&&!e.dedicated&&((baseline.has(e.id)&&(normal||explicitlyShared))||
+      (normal&&!e.bridges.length&&e.available===true)))allowed.add(e.id);
   }
   $("bridgeTitle").textContent=b.name;
   $("bridgeMeta").textContent=(b.mode==="accessory"?"Los accessoire":"HomeKit Bridge")+(b.port?" · Poort "+b.port:"")+" · "+(b.source==="yaml"?"YAML":"Via Home Assistant ingesteld")+(b.disabled?" · Uitgeschakeld":"");

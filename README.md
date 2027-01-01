@@ -1,4 +1,4 @@
-# HomeKit Manager · 0.3.0
+# HomeKit Manager · 0.3.1
 
 Bèta voor het bekijken van HomeKit-selecties en het in één keer toevoegen of verwijderen van meerdere entiteiten op een bestaande, via de interface ingestelde bridge.
 
@@ -18,6 +18,7 @@ Vereisten: Home Assistant OS of een andere installatie met Supervisor, op amd64 
 - Zoek op naam of entity_id, selecteer ruimtes, en filter op type, gedeeld, niet gedeeld of dubbele bridge-selectie.
 - Maak een volledige Home Assistant-back-up. Kies een of meer entiteiten onder **Gedeeld** om delen te stoppen of onder **Niet gedeeld** om ze toe te voegen. Kies **Controleren**, bekijk de volledige lijst en pas de wijzigingen toe. De controle blijft twee minuten geldig.
 - Bij verwijderen kan Apple Woning de kamer, scènes en automatiseringen voor het accessoire vergeten. Controleer Apple Woning na het herladen van de bridge. Wijzig de bridge ondertussen niet elders.
+- Ook expliciet gedeelde entiteiten die inmiddels offline, verborgen, uitgeschakeld of verwijderd zijn kunnen uit de selectie gehaald worden. Bij een ontbrekende entiteit moet deze eerst terugkomen in Home Assistant voordat je haar opnieuw kunt delen.
 - Onder **Herstelpunten** staan eerdere selecties. **Herstel bekijken** toont het verschil; een batch kan als geheel worden teruggezet als de selectie en filterregels sindsdien niet verder veranderd zijn. Herstelpunten uit eerdere releases blijven bruikbaar. De vorige selectie wordt opnieuw bewaard vóór toepassen. Apple-instellingen worden niet hersteld.
 - Onder **Kamerindeling** staan nieuw toegevoegde, geverifieerde entiteiten met de Home Assistant-ruimte als suggestie. De Apple-kamer wordt in Apple Woning zelf ingesteld; de app heeft geen toegang tot de Apple-kamerindeling. Vink een apparaat af nadat je het in Apple Woning hebt verplaatst. De afvinkstatus blijft lokaal in de browser; op een ander apparaat kan die anders zijn. Het overzicht van alle gedeelde apparaten gebruikt de Home Assistant-ruimtes.
 - Onder **Bridgebeheer** staan de huidige instellingen, filteroverzichten en een snelkoppeling naar de originele HomeKit-integratie. Nieuwe bridges en geavanceerde wijzigingen lopen bewust via de native Home Assistant-interface; de manager maakt geen tweede bridge automatisch aan.

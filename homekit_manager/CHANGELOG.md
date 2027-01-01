@@ -1,3 +1,7 @@
+# 0.3.1 (bèta)
+- Expliciet gedeelde apparaten die niet meer in de actuele Home Assistant-statussen staan of verborgen zijn, kunnen nu uit de selectie worden gehaald.
+- De controle accepteert alleen ontbrekende filterkeuzes die de gebruiker daadwerkelijk wil verwijderen. Andere filterkeuzes, bridges en pairings blijven beschermd.
+
 # 0.3.0 (bèta)
 - Meerdere entiteiten selecteren, samen controleren, toepassen en onder voorwaarden herstellen.
 - Tabbladen Apparaten, Kamerindeling en Bridgebeheer.

@@ -1,5 +1,5 @@
 name: HomeKit Manager
-version: "0.3.0"
+version: "0.3.1"
 slug: homekit_manager
 url: https://github.com/Rentobijl91/Homekit-manager
 description: "HomeKit Bridges en kamerindeling beheren (bèta)"
