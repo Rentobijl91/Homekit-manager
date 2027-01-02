@@ -1,7 +1,40 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const labels={light:"Verlichting",climate:"Verwarming",cover:"Gordijnen",camera:"Camera's",alarm_control_panel:"Alarm",media_player:"Media",binary_sensor:"Binaire sensoren",sensor:"Sensoren",scene:"Scènes",switch:"Schakelaars",input_boolean:"Helpers",script:"Scripts",automation:"Automatiseringen"};
-const glyphs={light:"☀",climate:"◉",cover:"▥",camera:"◉",alarm_control_panel:"⬡",media_player:"▣",binary_sensor:"◈",sensor:"◈",scene:"✧",switch:"⏻",input_boolean:"⏻",script:"≡",automation:"↻",lock:"▣"};
+// Original line icons: one consistent, recognisable visual vocabulary.
+const iconPaths={
+  light:"M9 18h6M10 21h4M8 15c0-2-2-3-2-6a6 6 0 0 1 12 0c0 3-2 4-2 6H8z",
+  climate:"M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0zM12 9v8",
+  cover:"M3 4h18M5 6v14m14-14v14M5 6h7l-4 11H5m14-11h-7l4 11h3M3 20h18",
+  camera:"M4 6h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM18 10l4-3v10l-4-3M8 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  alarm_control_panel:"M12 3l8 3v6c0 4-4 8-8 9-4-1-8-5-8-9V6l8-3zM9 12l2 2 4-4",
+  media_player:"M3 5h18v13H3zM9 21h6M12 18v3M10 9l5 3-5 3z",
+  binary_sensor:"M4 4h8v16H4zM16 4h4v16h-4zM9 12h1",
+  sensor:"M4 16h3l3-7 4 10 3-7h3M3 5h18v16H3z",
+  scene:"M12 3l2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7L12 3z",
+  switch:"M7 3h10v18H7zM12 7v4M9 11a3 3 0 1 0 6 0",
+  input_boolean:"M6 8h12a4 4 0 0 1 0 8H6a4 4 0 0 1 0-8zM15 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  script:"M5 4h14v16H5zM8 8h8M8 12h8M8 16h4",
+  automation:"M4 10a8 8 0 0 1 14-4l2 3M20 4v5h-5M20 14a8 8 0 0 1-14 4l-2-3M4 20v-5h5",
+  lock:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
+  fallback:"M12 3l9 9-9 9-9-9zM12 9v6"
+};
+function entityIcon(domain){
+  const wrapper=node("span","entity-icon");
+  wrapper.setAttribute("aria-hidden","true");
+  const ns="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");
+  svg.setAttribute("fill","none");
+  svg.setAttribute("stroke","currentColor");
+  svg.setAttribute("stroke-width","1.7");
+  svg.setAttribute("stroke-linecap","round");
+  svg.setAttribute("stroke-linejoin","round");
+  const path=document.createElementNS(ns,"path");
+  path.setAttribute("d",Object.prototype.hasOwnProperty.call(iconPaths,domain)?iconPaths[domain]:iconPaths.fallback);
+  svg.append(path);wrapper.append(svg);
+  return wrapper;
+}
 let inventory=null, selectedBridge=null, filter="selected", room="", tab="devices", drafts=new Map(), baseline=new Set(), allowed=new Set();
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function current(){return inventory?.bridges.find(b=>b.id===selectedBridge);}
@@ -151,7 +184,7 @@ function render(){
     const summary=node("summary");summary.append(node("span","",area),node("span","room-count",rows.filter(e=>isSelected(e.id)).length+" / "+rows.length+" gedeeld"));detail.append(summary);
     for(const e of rows.sort((a,b)=>a.name.localeCompare(b.name,"nl"))){
       const on=isSelected(e.id), row=node("div","entity");
-      const icon=node("span","entity-icon",glyphs[e.domain]||"◇");icon.setAttribute("aria-hidden","true");
+      const icon=entityIcon(e.domain);
       const main=node("div","entity-main");main.append(node("div","entity-name",e.name));
       const info=node("div","entity-id",e.id+" · "+e.integration);
       info.hidden=!$("ids").checked;main.append(info);

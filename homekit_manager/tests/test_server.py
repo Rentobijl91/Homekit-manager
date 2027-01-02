@@ -99,4 +99,32 @@ class LiveInventoryTests(unittest.TestCase):
     def test_nonstring_names_and_device_classes(self):
         result=load_live(self.root,lambda:[{"entity_id":"light.a","state":"on","attributes":{"friendly_name":123}},{"entity_id":"sensor.test","state":"on","attributes":{"device_class":["unexpected"]}}])
         self.assertEqual(result["entities"][0]["name"],"123")
+class DemoAssetsTests(unittest.TestCase):
+    def test_icon_and_versioned_web_assets(self):
+        import threading
+        from http.server import HTTPServer
+        from urllib.request import urlopen
+        from server import Handler, VERSION
+
+        class DemoHandler(Handler):
+            demo = True
+
+        with HTTPServer(("127.0.0.1", 0), DemoHandler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{server.server_port}"
+                with urlopen(base + "/") as response:
+                    html = response.read().decode()
+                    for asset in ("icon.png", "style.css", "app.js"):
+                        self.assertIn(asset + "?v=" + VERSION, html)
+                with urlopen(base + "/icon.png?v=" + VERSION) as response:
+                    self.assertEqual(response.headers.get_content_type(), "image/png")
+                    self.assertTrue(response.read().startswith(b"\x89PNG\r\n\x1a\n"))
+                with urlopen(base + "/api/inventory") as response:
+                    self.assertEqual(json.load(response)["version"], VERSION)
+            finally:
+                server.shutdown()
+                thread.join(timeout=3)
+
 if __name__=="__main__":unittest.main()

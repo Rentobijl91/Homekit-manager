@@ -1,4 +1,4 @@
-# HomeKit Manager · 0.3.1
+# HomeKit Manager · 0.3.2
 
 Bèta voor het bekijken van HomeKit-selecties en het in één keer toevoegen of verwijderen van meerdere entiteiten op een bestaande, via de interface ingestelde bridge.
 

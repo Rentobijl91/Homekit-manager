@@ -1,3 +1,9 @@
+# 0.3.2 (bèta)
+- Nieuwe warme amber- en zandkleurige uitstraling met automatische lichte en donkere modus.
+- Compacte tegels voor ingeklapte ruimtes op brede schermen en originele lijniconen per apparaattype.
+- Nieuw herkenbaar HomeKit Manager-icoon in de app en app-store.
+- De selectie- en herstelbeveiligingen uit 0.3.1 blijven ongewijzigd.
+
 # 0.3.1 (bèta)
 - Expliciet gedeelde apparaten die niet meer in de actuele Home Assistant-statussen staan of verborgen zijn, kunnen nu uit de selectie worden gehaald.
 - De controle accepteert alleen ontbrekende filterkeuzes die de gebruiker daadwerkelijk wil verwijderen. Andere filterkeuzes, bridges en pairings blijven beschermd.
